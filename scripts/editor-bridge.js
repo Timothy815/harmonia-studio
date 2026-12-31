@@ -72,7 +72,14 @@
       },
       deactivate() {hostAudio.active=false;hostAudio.stop();return summary()},
       stop() {hostAudio.stop();return summary()},
-      panic() {hostAudio.stop();return summary()}
+      panic() {hostAudio.stop();return summary()},
+      // Replace the progression through the editor's own importer (docs/NATIVE_SYNC.md).
+      importHarmony({text}) {
+        if (typeof text!=='string' || text.length>8388608) throw Error('Invalid import');
+        editor.load(text);
+        changed();
+        return summary();
+      }
     };
     if (editor.parse) Object.assign(operations,{
       preview({transaction,text}) {
@@ -107,7 +114,7 @@
       try {
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
-            Object.keys(payload).sort().join()!==({preview:'text,transaction',accept:'transaction'}[m.op]||''))
+            Object.keys(payload).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});

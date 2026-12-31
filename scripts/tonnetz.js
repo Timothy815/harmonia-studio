@@ -67,9 +67,10 @@
     parse:text=>TonnetzFileExchange.parseJsonExchange(text),
     commit(parsed) {
       const result=commitImportTransaction(parsed,{mode:'replace'});
-      if (!result.ok) throw Error('Tonnetz declined import');
+      if (!result.ok) throw Error('tonnetz declined import');
       setTransposeMode('literal');
     },
+    load:text=>editor.commit(editor.parse(text)),
     stop() {
       clearTimeout(earPlayTimer);
       stopProgressionPlayback();

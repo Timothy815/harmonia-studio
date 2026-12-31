@@ -1,0 +1,68 @@
+import {test, after} from 'node:test';
+import assert from 'node:assert/strict';
+import {host} from './host.mjs';
+import '../site/shared/exchange/session.js';
+import '../site/adapters/cube-runtime.js';
+import '../site/shared/exchange/compare.js';
+
+const controls={cube:'#btnAddCurrent',tonnetz:'#addCustomToProgBtn'};
+const editors=[];
+async function open(app) {
+  const editor=await host(app);
+  editors.push(editor);
+  editor.call('activate');
+  return editor;
+}
+after(()=>{
+  for(const h of editors) h.close();
+  assert.deepEqual(editors.flatMap(h=>h.errors),[]);
+});
+const load=(h,doc)=>h.call('importHarmony',{text:JSON.stringify(doc)});
+// Tonnetz's importer materializes note ids and resolved MIDI on each step; both are derived.
+const authored=sections=>JSON.parse(JSON.stringify(sections,(k,v)=>k==='noteEventIds'||k==='resolvedMidiNotes'?undefined:v));
+const sounding=notes=>notes.map(n=>[n.midi,n.startTick,n.durationTicks].join()).sort();
+
+for(const app of ['cube','tonnetz']) test(app+' native snapshot round-trips',async()=>{
+  const source=await open(app);
+  for(let i=0;i<3;i++) source.click(controls[app]);
+  const snap=source.call('snapshot');
+  const target=await open(app);
+  load(target,snap);
+  assert.deepEqual(authored(target.call('snapshot').sections),authored(snap.sections));
+  assert.deepEqual(target.call('export').chords.map(c=>c.resolvedMidiNotes),
+    source.call('export').chords.map(c=>c.resolvedMidiNotes));
+});
+
+for(const [from,to] of [['cube','tonnetz'],['tonnetz','cube']]) test(from+' mse enters '+to+' with notes preserved',async()=>{
+  const source=await open(from);
+  load(source,Harmonia.cube.reference());
+  const mse=source.call('export'), target=await open(to);
+  load(target,mse);
+  const statuses=Harmonia.compareNotes(mse.noteEvents,target.call('export').noteEvents).map(r=>r.status);
+  assert.ok(statuses.length>0);
+  assert.deepEqual([...new Set(statuses)],['preserved']);
+});
+
+test('tonnetz seventh chord survives import into cube',async()=>{
+  const ref=Harmonia.cube.reference(), first=ref.chords[0];
+  Object.assign(first,{symbol:'C7',quality:'dom7',pitchClasses:[0,4,7,10],resolvedMidiNotes:[60,64,67,70]});
+  ref.noteEvents.find(n=>n.id==='ref_ev_2').midi=64;
+  ref.noteEvents.push({...ref.noteEvents[0],id:'ref_ev_7th',midi:70});
+  first.noteEventIds.push('ref_ev_7th');
+  const tonnetz=await open('tonnetz');
+  load(tonnetz,ref);
+  const mse=tonnetz.call('export'), cube=await open('cube');
+  assert.ok(mse.noteEvents.some(n=>n.midi===70));
+  load(cube,mse);
+  assert.deepEqual(sounding(cube.call('export').noteEvents),sounding(mse.noteEvents));
+  assert.deepEqual([...tonnetz.errors,...cube.errors],[]);
+});
+
+test('empty mse imports without error',async()=>{
+  const empty={...Harmonia.cube.reference(),chords:[],noteEvents:[]};
+  for(const app of ['cube','tonnetz']) {
+    const h=await open(app);
+    load(h,empty);
+    assert.equal(h.call('export').chords.length,0,app);
+  }
+});
