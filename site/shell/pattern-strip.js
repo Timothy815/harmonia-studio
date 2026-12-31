@@ -221,7 +221,12 @@
       note = '';
       render();
     }
+    let sig = '';
     function refresh(list) {
+      const next = JSON.stringify([list.map(c => [c.id, c.symbol]), store.swing, store.library(),
+        list.map(c => store.entry(c.id))]);
+      if (next === sig && chords.length === list.length) return;
+      sig = next;
       chords = list.slice();
       if (!chords.some(c => c.id === selected)) selected = chords[0]?.id ?? null;
       swing.value = String(store.swing);

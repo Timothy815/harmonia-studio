@@ -58,7 +58,7 @@
         current.forEach(k => {
           const e = entries.get(k);
           if (!e || k === id) return;
-          if (e.locked) { kept++; return; }
+          if (e.locked || e.asPlayed) { kept++; return; }
           e.pattern = clone(src.pattern);
           applied++;
         });

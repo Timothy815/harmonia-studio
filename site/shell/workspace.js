@@ -29,10 +29,11 @@
   const project=Harmonia.project=Harmonia.createProject();
   let storage;
   try {storage=sessionStorage} catch {}
-  let quiet=false, flushTimer;
+  let quiet=false, flushTimer, editDirty=false;
   // Pattern edits reach the editor, the head and the saved file; restores from the head do not echo back.
   const patternStore=Harmonia.patternStore=Harmonia.patternState.create({onChange:()=>{
     if(quiet) return;
+    editDirty=true;
     clearTimeout(flushTimer);
     flushTimer=setTimeout(flush,400);
   }});
@@ -59,6 +60,7 @@
     if(busy) {flushTimer=setTimeout(flush,200);return}
     const channel=active;
     if(!synced(channel)) return;
+    editDirty=false;
     busy=true;
     try {
       await push(channel,false);
@@ -75,11 +77,12 @@
     }
   }
   const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload)});
-  let stripKey='', stripSelected;
+  let stripKey='', lastEditorSel;
   async function syncStrip() {
     const channel=active;
     $('patterns').hidden=!synced(channel);
     if(!synced(channel)) {stripKey='';return}
+    if(editDirty && !busy) {clearTimeout(flushTimer);flushTimer=setTimeout(flush,400)}
     if(busy || !channel.status) return;
     const key=channel.instance+'|'+channel.status.revision;
     if(key!==stripKey) {
@@ -88,11 +91,10 @@
         const list=await rekey(channel,null);
         if(active!==channel) return;
         strip.refresh(list);
-        stripSelected=undefined;
       } catch(e) {stripKey='';return}
     }
     const selected=channel.status.selected;
-    if(selected && selected!==stripSelected) {stripSelected=selected;strip.select(selected)}
+    if(selected && selected!==lastEditorSel) {lastEditorSel=selected;strip.select(selected)}
   }
   const icons={
     Compose:'M3 7h8M3 12h8M3 17h6M19 16V4l3 3M19 16a4 3 0 1 1-8 0 4 3 0 1 1 8 0',
@@ -281,8 +283,10 @@
     main.inert=true;
     $('editors').inert=true;
     $('workspace').classList.add('busy');
-    try {await action()}
-    catch(e) {status('Stopped · '+e.message)}
+    try {
+      if(editDirty && synced(active)) {editDirty=false;await push(active,false)}
+      await action();
+    } catch(e) {status('Stopped · '+e.message)}
     finally {
       busy=false;
       main.inert=false;

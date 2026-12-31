@@ -386,3 +386,29 @@ test('pattern pushes keep the workspace clean and the summary reports the select
   assert.ok(ed);
   assert.deepEqual(errors,[]);
 }));
+
+test('strip selection and pending edits survive flushes',()=>workspace('',async({w,frames,click,errors})=>{
+  const cube=await frames[0];
+  cube.click('#btnAddCurrent');
+  cube.click('#btnAddCurrent');
+  await click('tonnetz');
+  await click('cube');
+  await new Promise(r=>setTimeout(r,700));
+  const root=w.document.getElementById('patterns');
+  const cards=[...root.querySelectorAll('.ppick')];
+  assert.ok(cards.length>1);
+  const editorSel=root.querySelector('.pcard.sel').dataset.id;
+  const other=cards.find(b=>b.parentNode.dataset.id!==editorSel);
+  other.click();
+  const chosen=other.parentNode.dataset.id;
+  root.querySelector('.pstep').click();
+  await new Promise(r=>setTimeout(r,1500));
+  assert.equal(root.querySelector('.pcard.sel').dataset.id,chosen);
+  // A pending edit is flushed, not dropped, when a switch starts inside the debounce window.
+  root.querySelector('.pstep').click();
+  w.document.getElementById('tonnetz').click();
+  for(let i=0;i<100;i++) {await new Promise(r=>setImmediate(r)); if(!w.document.getElementById('workspace').classList.contains('busy')) break}
+  const head=w.Harmonia.sync.head().mse.extensions.harmonia.patterns;
+  assert.ok(head.chords.some(c=>c.locked));
+  assert.deepEqual(errors,[]);
+}));
