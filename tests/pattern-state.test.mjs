@@ -136,3 +136,34 @@ test('onChange fires on mutation', () => {
   s.toggleLock('a');
   assert.ok(n >= 2);
 });
+
+test('removed chords stay out of counts but come back on reconcile', () => {
+  const s = PS.create({});
+  const cs = four();
+  s.reconcile(cs);
+  s.setPattern('d', P.preset('h-waltz'), {lock: false});
+  s.reconcile(cs.slice(0, 3));
+  assert.deepEqual(J(s.applyAll('a')), {applied: 2, kept: 0});
+  assert.deepEqual(Object.keys(s.byChord()), ['a', 'b', 'c']);
+  s.reconcile(cs);
+  assert.equal(s.entry('d').pattern.presetId, 'h-waltz');
+});
+
+test('fromMse clamps swing', () => {
+  const s = PS.create({});
+  s.reconcile([ch('a', 0)]);
+  s.fromMse({v: 1, swing: 500, library: [], chords: []}, [ch('a', 0)]);
+  assert.equal(s.swing, 100);
+});
+
+test('fromMse takes asPlayed from the current chord', () => {
+  const s = PS.create({});
+  const x = {v: 1, swing: 0, library: [], chords: [
+    {startTick: 0, pattern: P.preset('h-waltz'), locked: false, asPlayed: false},
+    {startTick: 3840, pattern: P.preset('h-waltz'), locked: false, asPlayed: true}]};
+  const cs = [ch('a', 0, {asPlayed: true}), ch('b', 3840)];
+  s.fromMse(x, cs);
+  assert.equal(s.entry('a').asPlayed, true);
+  assert.equal(s.entry('a').locked, true);
+  assert.equal(s.entry('b').asPlayed, false);
+});

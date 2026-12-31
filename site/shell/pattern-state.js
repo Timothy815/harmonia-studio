@@ -8,7 +8,8 @@
     const onChange = (opts && opts.onChange) || function () {};
     const P = () => H.patterns;
     const entries = new Map();
-    let lib = [], swing = 0, clip = null, seq = 0;
+    let lib = [], swing = 0, clip = null, seq = 0, current = new Set();
+    const clampSwing = v => Math.max(0, Math.min(100, Number(v) || 0));
     const changed = () => onChange();
     const fresh = (chord, prev) => {
       if (chord.asPlayed) return {pattern: P().preset('ballad-pad'), locked: true, asPlayed: true};
@@ -20,6 +21,7 @@
     const store = {
       reconcile(chords) {
         let prev = null;
+        current = new Set(chords.map(c => c.id));
         chords.forEach(c => {
           if (!entries.has(c.id)) entries.set(c.id, fresh(c, prev));
           prev = entries.get(c.id);
@@ -53,8 +55,9 @@
         const src = entries.get(id);
         let applied = 0, kept = 0;
         if (!src) return {applied, kept};
-        entries.forEach((e, k) => {
-          if (k === id) return;
+        current.forEach(k => {
+          const e = entries.get(k);
+          if (!e || k === id) return;
           if (e.locked) { kept++; return; }
           e.pattern = clone(src.pattern);
           applied++;
@@ -63,7 +66,7 @@
         return {applied, kept};
       },
       get swing() { return swing; },
-      set swing(v) { swing = Math.max(0, Math.min(100, Number(v) || 0)); changed(); },
+      set swing(v) { swing = clampSwing(v); changed(); },
       library: () => lib.map(clone),
       savePreset(name, pattern) {
         const id = 'u-' + Date.now().toString(36) + (seq++).toString(36);
@@ -82,7 +85,7 @@
       deletePreset(id) { lib = lib.filter(p => p.id !== id); changed(); },
       byChord() {
         const out = {};
-        entries.forEach((e, id) => { if (!e.asPlayed) out[id] = e.pattern; });
+        current.forEach(id => { const e = entries.get(id); if (e && !e.asPlayed) out[id] = e.pattern; });
         return out;
       },
       toMse(chords) {
@@ -93,9 +96,11 @@
       },
       fromMse(ext, chords) {
         if (ext && ext.v === 1) {
-          swing = Number(ext.swing) || 0;
+          swing = clampSwing(ext.swing);
           lib = Array.isArray(ext.library) ? clone(ext.library) : [];
         }
+        entries.clear();
+        current = new Set(chords.map(c => c.id));
         const pool = ext && Array.isArray(ext.chords) ? ext.chords.slice() : [];
         let prev = null;
         chords.forEach(c => {
@@ -105,7 +110,7 @@
           });
           const x = best >= 0 ? pool.splice(best, 1)[0] : null;
           entries.set(c.id, x
-            ? {pattern: clone(x.pattern), locked: !!x.locked, asPlayed: !!x.asPlayed}
+            ? {pattern: clone(x.pattern), locked: !!(c.asPlayed || x.locked), asPlayed: !!c.asPlayed}
             : fresh(c, prev));
           prev = entries.get(c.id);
         });
