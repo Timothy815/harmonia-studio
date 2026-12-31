@@ -10,9 +10,37 @@ try {
   page.setDefaultTimeout(20000);
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
+  await page.addInitScript(()=>{
+    window.startedAudioSources=[];
+    for(const type of ['createOscillator','createBufferSource']) {
+      const create=AudioContext.prototype[type];
+      AudioContext.prototype[type]=function(...args) {
+        const node=create.apply(this,args);
+        const start=node.start.bind(node);
+        node.start=(...times)=>{
+          start(...times);
+          window.startedAudioSources.push(node.context);
+        };
+        return node;
+      };
+    }
+  });
   await page.goto('http://127.0.0.1:8732/?workspace');
   const visible=()=>page.frameLocator('#editors iframe:not([hidden])');
   const head=()=>page.evaluate(()=>Harmonia.progressions.read(Harmonia.project.view.documentId));
+  async function tools() {
+    if(!await visible().locator('#harmonicTools').evaluate(el=>el.open))
+      await visible().locator('#harmonicTools > summary').click();
+  }
+  async function audition(selector) {
+    const button=visible().locator(selector);
+    await button.click();
+    await button.elementHandle().then(async handle=>{
+      const frame=await handle.ownerFrame();
+      await frame.waitForFunction(()=>window.startedAudioSources.some(ctx=>ctx.state==='running'));
+    });
+    await page.click('#panic');
+  }
   async function graphDrawn(id) {
     const canvas=visible().locator(id);
     await canvas.waitFor({state:'visible'});
@@ -28,7 +56,7 @@ try {
   async function editor(app) {
     await page.click('#'+app);
     await page.waitForSelector('#workspace:not(.busy) #'+app+'[aria-pressed=true]');
-    await visible().locator('#harmonicAdd').waitFor();
+    await visible().locator('#harmonicTools').waitFor();
   }
   async function edit(id) {
     const before=(await head()).revision;
@@ -38,18 +66,22 @@ try {
   }
   await editor('cube');
   await graphDrawn('#graphCanvas');
+  await audition('#btnAuditionCurrent');
   assert.equal(await visible().locator('body').evaluate(()=>
     window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.length),0);
   await editor('tonnetz');
   await graphDrawn('#tonnetzCanvas');
+  await audition('#replayChordBtn');
   await edit('#addCustomToProgBtn');
   const first=(await head()).music.chords[0];
   await editor('cube');
   assert.equal(await visible().locator('#sharedChord').inputValue(),first.id);
+  await tools();
   await visible().locator('#harmonicRoot').selectOption('7');
   await edit('#btnAddCurrent');
   await editor('tonnetz');
   assert.equal((await head()).music.chords.length,2);
+  await tools();
   await visible().locator('#sharedChord').selectOption(first.id);
   await visible().locator('#harmonicEdit summary').click();
   await edit('#harmonicOctave12');
@@ -72,6 +104,7 @@ try {
   const untouched=fixture.music.chords[0];
   const edited=fixture.music.chords[1];
   await editor('cube');
+  await tools();
   await visible().locator('#sharedChord').selectOption(untouched.id);
   await graphDrawn('#graphCanvas');
   for(let i=0;i<100;i++) {
@@ -79,6 +112,7 @@ try {
     await editor(i%2?'tonnetz':'cube');
     assert.deepEqual(await head(),before);
     if(i%25===0) {
+      await tools();
       await visible().locator('#sharedChord').selectOption(edited.id);
       await visible().locator('#harmonicEdit summary').click();
       await edit('#harmonicTranspose');
@@ -92,7 +126,7 @@ try {
   const expected=fixture.music.noteEvents.map(n=>n.chordId===edited.id?{...n,midi:n.midi+4}:n);
   assert.deepEqual(result.music.noteEvents,expected);
   assert.deepEqual(result.music.extensions,fixture.music.extensions);
-  await visible().locator('#sharedPlay').click();
+  await visible().locator('#playSongBtn').click();
   await page.click('#panic');
   await page.locator('#transferStatus').filter({hasText:'All editors stopped'}).waitFor();
   assert.deepEqual(errors,[]);

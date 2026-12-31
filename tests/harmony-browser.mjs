@@ -21,6 +21,7 @@ try {
     name:'integrity.harmonic-v1.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(doc))
   });
   const committed=()=>page.evaluate(()=>JSON.stringify(Harmonia.progressions.list()[0]));
+  await visible().locator('#harmonicTools > summary').click();
   await visible().locator('#sharedChord').selectOption(doc.music.chords[1].id);
   const initial=await committed();
   await visible().locator('#sharedPlay').click();

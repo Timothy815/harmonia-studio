@@ -37,9 +37,16 @@
     harmonicPan:direction=>GraphViewport.panShared(direction),
     harmonicCamera:value=>GraphViewport.sharedCamera(value),
     harmonicChord(root,quality) {
-      const vertex=GRAPH.byId.get((quality==='min'?'m':quality==='aug'?'A':'M')+'_'+root);
+      const vertex=GRAPH.byId.get((quality==='min'?'m':quality==='aug'?'A':'M')+'_'+(quality==='aug'?root%4:root));
       if(!vertex) throw Error('No graph vertex for that chord');
-      return {root,quality,symbol:vertex.label,voicing:computeVoicing(vertex.id,'root')};
+      return {root:vertex.root,quality,symbol:vertex.label,voicing:computeVoicing(vertex.id,'root')};
+    },
+    harmonicPick(id) {
+      const vertex=GRAPH.byId.get(id);
+      if(!vertex || !hostAudio.active) return;
+      state.sharedNeutralGraph=false;
+      exploreGraphVertex(id,{audition:false,record:false});
+      harmonic.preview({root:vertex.root,quality:vertex.mseQuality,symbol:vertex.label,voicing:[...state.currentMidi]});
     },
     harmonicTransform(chord,axis) {
       const geometry=editor.harmonicGeometry(chord.id,chord);

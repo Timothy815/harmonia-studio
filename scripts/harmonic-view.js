@@ -26,20 +26,29 @@
       style.textContent='[inert] :is(button,select,input), :is(button,select,input)[inert] { opacity:.52 }';
       document.head.append(style);
     }
-    const panel=document.createElement('dialog');
+    const panel=document.createElement('section');
+    panel.id='harmonicPanel';
     panel.setAttribute('aria-label','Shared harmonic progression');
-    panel.style.cssText='position:fixed; inset:auto 8px 8px auto; margin:0; z-index:99999; width:min(390px, calc(100% - 16px)); max-height:55vh; overflow:auto; color:#eff4fc; background:#141d2cf5; border:1px solid #46536a; border-radius:9px; padding:12px; font:13px/1.5 system-ui';
-    panel.open=true;
+    const disclosure=document.createElement('details');
+    disclosure.id='harmonicTools';
+    disclosure.style.cssText='flex:none; padding:4px 10px; background:#141d2c; color:#eff4fc; font:12px/1.5 system-ui';
+    const summary=document.createElement('summary');
+    summary.textContent='Progression tools · '+mse.metadata.title;
+    panel.style.cssText='max-height:27vh; overflow:auto; padding:5px; overflow-wrap:anywhere';
+    disclosure.append(summary,panel);
+    disclosure.open=!plan.editing;
     for(const type of ['keydown','click','pointerdown','change'])
       panel.addEventListener(type,event=>event.stopPropagation());
-    document.body.append(panel);
+    const dock=document.querySelector(editor.id==='cube'?'#bottomDock > .dock-header':'.prog-controls');
+    if(dock) dock.after(disclosure);
+    else document.body.append(disclosure);
+    for(let node=disclosure;node!==document.body;node=node.parentElement) node.inert=false;
     const add=(tag,content,parent=panel)=>{
       const el=document.createElement(tag);
       el.textContent=content;
       parent.append(el);
       return el;
     };
-    add('strong',mse.metadata.title+' · Shared view');
     if(!plan.editing) add('div','Read-only projection');
     const section=add('select','');
     section.id='sharedSection';
@@ -65,6 +74,7 @@
     add('div',warnings.join(' '));
     harmonic={plan,geometry,warnings,selection:null,playing:false,schedule:[]};
     harmonic.select=({sectionId,chordId}={})=>{
+      harmonic.draft=null;
       if([...section.options].some(o=>o.value===sectionId)) section.value=sectionId;
       const chords=mse.chords.filter(c=>(c.sectionId??'')===section.value);
       chord.replaceChildren(...chords.map(c=>new Option(c.symbol||c.customLabel||c.quality||'Chord',c.id)));
@@ -100,8 +110,31 @@
       notifyHarmonic();
     }
     play.onclick=()=>playNotes(performance,0,plan.end);
+    const playSection=()=>{
+      const span=mse.sections.find(s=>s.id===section.value);
+      const notes=span?performance.filter(n=>n.sectionId===span.id ||
+        (!n.sectionId&&n.startTick>=span.startTick&&n.startTick<span.startTick+span.durationTicks)):performance;
+      if(!notes.length) return;
+      const offset=notes.reduce((t,n)=>Math.min(t,n.attack),Infinity);
+      playNotes(notes,offset,notes.reduce((t,n)=>Math.max(t,n.release),offset));
+    };
+    const playDraft=voicing=>playNotes(voicing.map((midi,i)=>({
+      id:'draft-'+i,midi,attack:0,release:.85,velocity:86
+    })),0,.85);
+    harmonic.preview=(draft)=>{
+      if(!hostAudio.active || !hostAudio.allowed) return;
+      harmonic.draft=draft;
+      harmonic.syncDraft?.(draft);
+      playDraft(draft.voicing);
+    };
+    harmonic.previewNote=midi=>playDraft([midi]);
     audition.onclick=()=>{
       const selected=mse.chords.find(c=>c.id===chord.value);
+      if(harmonic.draft || !selected) {
+        const draft=harmonic.draft || harmonic.inputChord?.();
+        if(draft) playDraft(draft.voicing);
+        return;
+      }
       if(!selected) return;
       const ids=new Set(selected.noteEventIds??[]);
       const notes=performance.filter(n=>ids.has(n.id)||n.chordId===selected.id);
@@ -114,8 +147,8 @@
     };
     stop.onclick=()=>{hostAudio.stop();notifyHarmonic()};
     harmonic.select();
-    if(plan.editing) installHarmonicControls({add,panel,section,history:plan.editing,
-      selected:()=>mse.chords.find(c=>c.id===chord.value),play:play.onclick,audition:audition.onclick,stop:stop.onclick});
+    if(plan.editing) installHarmonicControls({add,panel,disclosure,section,history:plan.editing,
+      selected:()=>mse.chords.find(c=>c.id===chord.value),play:play.onclick,playSection,audition:audition.onclick,stop:stop.onclick});
   }
 
   // Bound by the existing origin-checked bridge.

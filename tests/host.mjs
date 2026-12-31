@@ -18,8 +18,10 @@ export async function host(app, options={}) {
       w.HTMLCanvasElement.prototype.getContext=function(){
         const gradient={addColorStop(){}};
         return new Proxy({canvas:this,measureText:()=>({width:50}),createLinearGradient:()=>gradient,
-          createRadialGradient:()=>gradient},{get:(t,k)=>t[k]??(()=>{})});
+          createRadialGradient:()=>gradient,fillText:(...args)=>options.drawText?.(this.id,...args)},
+        {get:(t,k)=>t[k]??(()=>{})});
       };
+      if(options.AudioContext) w.AudioContext=options.AudioContext;
       w.ResizeObserver=class {observe(){} disconnect(){}};
       w.matchMedia=()=>({matches:false,addEventListener(){}});
     }});

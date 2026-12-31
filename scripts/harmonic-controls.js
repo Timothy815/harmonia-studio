@@ -1,4 +1,4 @@
-  function installHarmonicControls({add,panel,selected,section,play,audition,stop,history}) {
+  function installHarmonicControls({add,panel,disclosure,selected,section,play,playSection,audition,stop,history}) {
     const label=(name,el)=>{
       const wrapper=add('label',name);
       wrapper.append(el);
@@ -9,6 +9,7 @@
     const quality=label(' Quality ',document.createElement('select'));
     quality.add(new Option('Major','maj'));
     quality.add(new Option('Minor','min'));
+    quality.add(new Option('Augmented','aug'));
     root.id='harmonicRoot';
     quality.id='harmonicQuality';
     const controls=add('div','');
@@ -34,7 +35,13 @@
       element.onclick=()=>request(intent);
       return element;
     }
-    const insert=()=>({type:'insert',...editor.harmonicChord(Number(root.value),quality.value)});
+    harmonic.inputChord=()=>editor.harmonicChord(Number(root.value),quality.value);
+    harmonic.syncDraft=({root:note,quality:mode})=>{
+      root.value=String(note);
+      quality.value=mode;
+    };
+    root.onchange=quality.onchange=()=>{harmonic.draft=null};
+    const insert=()=>({type:'insert',...(harmonic.draft||harmonic.inputChord())});
     button(controls,'harmonicAdd','Add chord',insert);
     const undo=button(controls,'harmonicUndo','Undo',{type:'undo'});
     const redo=button(controls,'harmonicRedo','Redo',{type:'redo'});
@@ -104,12 +111,15 @@
     bind('#btnUndo,#undoProgBtn',()=>request({type:'undo'}),history.undo);
     bind('#btnRedo,#redoProgBtn',()=>request({type:'redo'}),history.redo);
     bind('#btnPlaySong,#playSongBtn',play);
-    bind('#btnStopPlay,#panicBtn',stop);
-    bind('#replayChordBtn',audition);
+    bind('#btnPlaySec,#playProgBtn',playSection);
+    bind('#btnStopPlay,#btnPanic,#panicBtn',stop);
+    bind('#btnAuditionCurrent,#replayChordBtn',audition);
     if(cube) bind('#btnApplyInvert',()=>request(()=>({type:'geometry',...editor.harmonicTransform(selected(),Number(document.getElementById('selInvertAxis').value))})));
     else bind('[data-td-op="P"],[data-td-op="L"],[data-td-op="R"]',el=>request(()=>({type:'geometry',...editor.harmonicTransform(selected(),el.dataset.tdOp)})));
-    const allowed=new Set([panel,...handlers.keys(),
-      ...document.querySelectorAll(cube?'[data-tab="create"],[data-tab="explore"],#selInvertAxis':'#transformDrawerBtn')]);
+    const localControls=cube
+      ? '#graphCanvas,[data-tab="create"],[data-tab="explore"],#selInvertAxis,#btnResetCam,#btnAutoOrbit,#btnToggleFaces,#selOverlay,#selInstrument,[data-view]'
+      : '#tonnetzCanvas,#transformDrawerBtn,#zoomInBtn,#zoomOutBtn';
+    const allowed=new Set([disclosure,...handlers.keys(),...document.querySelectorAll(localControls)]);
     const paths=new Set();
     for(const element of allowed) for(let node=element;node!==document.body;node=node.parentElement) paths.add(node);
     function gate(node) {

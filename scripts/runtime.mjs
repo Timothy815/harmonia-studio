@@ -16,7 +16,6 @@ export function runtime(app) {
   const guard=anchor=>insert(anchor,'    if (!hostAudio.allowed) return;');
   // Scope bridge and integration hooks to the editor's private closure.
   const end='})();\n</script>\n</body>';
-  replace(end,['scripts/'+app+'.js','scripts/harmonic-controls.js','scripts/harmonic-view.js','scripts/editor-bridge.js'].map(read).join('\n')+'\n'+end);
   if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
@@ -26,6 +25,8 @@ export function runtime(app) {
       'if (!allowEmptyShared && !rawChords.length && !rawNotes.length) {');
     replace('const currId = state.currentVertexId;\n      const prevId = state.prevVertexId;',
       'const currId = state.sharedNeutralGraph ? null : state.currentVertexId;\n      const prevId = state.sharedNeutralGraph ? null : state.prevVertexId;');
+    replace('            exploreGraphVertex(hit, { audition: true, record: true });',
+      '            if (harmonic?.plan.editing) editor.harmonicPick(hit);\n            else exploreGraphVertex(hit, { audition: true, record: true });');
     replace('return { init, draw,', `return {
       sharedCamera(value) {
         if(value) {
@@ -49,6 +50,10 @@ export function runtime(app) {
     // Fetch Tone asynchronously. Existing native Web Audio fallback works offline.
     replace('<script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>','');
     replace('    loadSavedProgressions();\n    initAudioGraph();','    loadSavedProgressions();');
+    insert("  canvas.addEventListener('contextmenu', e => {\n    e.preventDefault();",
+      '    if (harmonic?.plan.editing) return;');
+    replace("    const hit = hitTestCanvas(sx, sy);\n\n    if (state.earActive && !state.earSolved) {",
+      "    const hit = hitTestCanvas(sx, sy);\n    if (harmonic?.plan.editing) { editor.harmonicPick(hit); return; }\n\n    if (state.earActive && !state.earSolved) {");
     replace('const activePcs = new Set(state.activeNotes.map(mod12));\n    state.midiHeldNotes.forEach(m => activePcs.add(mod12(m)));',
       'const activePcs = new Set(state.sharedNeutralGraph ? [] : state.activeNotes.map(mod12));\n    if (!state.sharedNeutralGraph) state.midiHeldNotes.forEach(m => activePcs.add(mod12(m)));');
     replace('const activeVertMap = new Map();\n    if (isCustomMode) {',
@@ -96,6 +101,10 @@ export function runtime(app) {
       'hostAudio.schedule(() => ');
     insert('          noteEvents: deepClone(pm.noteEvents || []),\n          tempoMap,','          originalPerformance: deepClone(pm.originalPerformance), explicitEndTick: pm.explicitEndTick,');
   }
+  // Route native editor voices before inserting the bridge. The bridge's own
+  // master bus must connect directly to the destination.
+  const hooks=['scripts/'+app+'.js','scripts/harmonic-controls.js','scripts/harmonic-view.js','scripts/editor-bridge.js'];
+  replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');
   insert('<head>\n<meta charset="UTF-8">',`<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-${hash}' https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">`);

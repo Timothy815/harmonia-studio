@@ -117,6 +117,18 @@
     harmonicChord(root,quality) {
       return {root,quality,symbol:chordLabel(root,quality),voicing:computeVoicingForMode(root,quality,null,'root')};
     },
+    harmonicPick(hit) {
+      if(!hostAudio.active) return;
+      if(hit.type==='node') {
+        harmonic.previewNote(60+hit.pc);
+        return;
+      }
+      if(!['maj','min'].includes(hit.quality)) return;
+      state.sharedNeutralGraph=false;
+      const chord={q:hit.q,r:hit.r,quality:hit.quality};
+      selectChord(chord,{play:false,record:false});
+      harmonic.preview({...editor.harmonicChord(nodePc(hit.q,hit.r),hit.quality),voicing:[...state.activeNotes]});
+    },
     harmonicTransform(chord,op) {
       if(!['P','L','R'].includes(op)||!editor.harmonicGeometry(chord.id,chord).available)
         throw Error('P, L and R require an exact Tonnetz triad');

@@ -2,6 +2,8 @@
 
 Launch **Start Workspace.command** and open [Harmonia Studio](http://127.0.0.1:8732/?workspace). Harmony opens an empty Main Progression. Choose the root and quality in the shared panel and use **Add chord** or the native Add button. Switch between Cube Dance and Tonnetz to continue editing that progression. The File menu holds named progressions, shared recovery files, native copies and the independent exchange workflow. Choose **Independent documents** there to use the unrestricted native tools. The optional URL flag `&independent` starts directly in that mode.
 
+Click a Cube Dance vertex or a Tonnetz triad to audition a chord before adding it. The editor's Play or Replay button auditions the current chord. Section and Song play the corresponding shared notes. **Progression tools** sits inside the editor and opens on demand for section, chord and additional edit controls.
+
 | Shared operation | Current behavior |
 | --- | --- |
 | Add and delete | Create major or minor triads through the current editor's voicing engine. Delete the chord and its owned notes. |
