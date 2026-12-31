@@ -20,6 +20,12 @@ export function runtime(app) {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
+    insert('      const useInst = inst || state.instrument || \'piano\';',
+      "      if (harmonic && useInst === 'piano') sampleBanks.piano=harmonicPianoBank();");
+    insert('    async function preloadInstrument(inst) {',
+      "      if (harmonic && inst === 'piano') {\n        sampleBanks.piano=loadHarmonicPiano(ensureCtx(),editor.showPianoStatus);\n        return;\n      }");
+    insert('    function findNearestSample(inst, midi) {',
+      "      if (harmonic && inst === 'piano' && harmonicPianoBank().status!=='ready') return null;");
     replace('function parseImportedJson(rawInput) {','function parseImportedJson(rawInput, {allowEmptyShared=false}={}) {');
     replace('if (!rawChords.length && !rawNotes.length) {',
       'if (!allowEmptyShared && !rawChords.length && !rawNotes.length) {');
@@ -73,6 +79,10 @@ export function runtime(app) {
       'const onMidiMessage = msg => {'
     ]) guard(anchor);
     replace('Math.round(Number(midi) || 60)));\n    const vel =','Math.round(midi ?? 60)));\n    const vel =');
+    replace("          const now = nativeCtx.currentTime;\n          const osc = nativeCtx.createOscillator();\n          const gain = nativeCtx.createGain();",
+      "          const sampled = harmonic && state.instrument==='salamander' && harmonicPianoVoice(nativeCtx,m,vel);\n          if (sampled) {\n            releaseFn=()=>{activePitchRefCount.get(m)?.delete(voiceHandle); sampled();};\n          } else {\n          const now = nativeCtx.currentTime;\n          const osc = nativeCtx.createOscillator();\n          const gain = nativeCtx.createGain();");
+    replace("              osc.stop(t + 0.045);\n            } catch (_) {}\n          };\n        } else {",
+      "              osc.stop(t + 0.045);\n            } catch (_) {}\n          };\n          }\n        } else {");
     // Track native destinations, including metronome and percussion.
     html=html.replace(/\.connect\((nativeCtx|clickCtx|ctx)\.destination\)/g,'.connect(hostAudio.output($1))');
     insert('step.beats = bVal === 1 ? 2 : (bVal === 2 ? 4 : 1);','        resizeOwnedNotes(step);');
@@ -103,7 +113,7 @@ export function runtime(app) {
   }
   // Route native editor voices before inserting the bridge. The bridge's own
   // master bus must connect directly to the destination.
-  const hooks=['scripts/'+app+'.js','scripts/harmonic-controls.js','scripts/harmonic-view.js','scripts/editor-bridge.js'];
+  const hooks=['scripts/'+app+'.js','scripts/harmonic-piano.js','scripts/harmonic-controls.js','scripts/harmonic-view.js','scripts/editor-bridge.js'];
   replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');

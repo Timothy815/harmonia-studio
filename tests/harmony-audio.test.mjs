@@ -10,6 +10,7 @@ for(const path of ['shared/exchange/validate','adapters/cube-runtime','shell/har
 
 function audioProbe() {
   const oscillators=[];
+  const samples=[];
   const param=()=>({value:0,setValueAtTime(){},exponentialRampToValueAtTime(){},
     linearRampToValueAtTime(){},cancelScheduledValues(){}});
   const node=()=>({gain:param(),frequency:param(),Q:param(),detune:param(),connect(){},disconnect(){}});
@@ -29,8 +30,14 @@ function audioProbe() {
       oscillators.push(osc);
       return osc;
     }
+    async decodeAudioData() {return {decoded:true}}
+    createBufferSource() {
+      const source={...node(),playbackRate:param(),started:false,start(){this.started=true},stop(){}};
+      samples.push(source);
+      return source;
+    }
   }
-  return {oscillators,Context};
+  return {oscillators,samples,Context};
 }
 for(const app of ['cube','tonnetz']) test(app+' native audition and section transport reach its audio engine',async()=>{
   const probe=audioProbe();
@@ -85,4 +92,34 @@ test('clicking a Cube Dance vertex auditions it and stages a chord for native Ad
     h.click('#btnAddCurrent');
     assert.equal(h.messages.findLast(m=>m.type==='harmonicIntent').value.intent.root,7);
   } finally {h.close()}
+});
+
+test('Salamander loads once and both hosted editors start decoded samples after switching',async()=>{
+  const piano={};
+  const requests=[];
+  const probe=audioProbe();
+  runInNewContext(readFileSync('site/shell/piano.js','utf8'),{
+    Harmonia:piano,AbortSignal,OfflineAudioContext:probe.Context,
+    async fetch(url) {
+      requests.push(url);
+      return {ok:true,arrayBuffer:async()=>new ArrayBuffer(1)};
+    }
+  });
+  const plan=H.harmony.projection(H.harmony.create('project',H.cube.reference()));
+  for(const app of ['cube','tonnetz','cube']) {
+    const h=await host(app,{shell:piano,AudioContext:probe.Context});
+    try {
+      h.call('harmonicLoad',{plan:{...plan,editing:{undo:false,redo:false}}});
+      h.call('activate');
+      const audition=app==='cube'?'#btnAuditionCurrent':'#replayChordBtn';
+      h.click(audition);
+      await piano.salamander.pending;
+      const before=probe.samples.length;
+      h.click(audition);
+      for(let i=0;i<20 && probe.samples.length===before;i++)
+        await new Promise(resolve=>setTimeout(resolve,10));
+      assert.ok(probe.samples.slice(before).some(node=>node.started && node.buffer.decoded),app);
+    } finally {h.close()}
+  }
+  assert.equal(requests.length,piano.salamander.notes.length);
 });

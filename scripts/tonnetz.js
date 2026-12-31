@@ -150,6 +150,11 @@
       const Audio=window.AudioContext||window.webkitAudioContext;
       if(Audio && !nativeCtx) nativeCtx=new Audio();
       if(nativeCtx?.state==='suspended') nativeCtx.resume();
+      if(state.instrument==='salamander') loadHarmonicPiano(nativeCtx,editor.showPianoStatus);
+    },
+    showPianoStatus:({kind,text})=>setAudioStatus(kind,text),
+    harmonicAudioStatus() {
+      if(state.instrument==='salamander') editor.showPianoStatus(pianoStatus());
     },
     stop() {
       clearTimeout(earPlayTimer);

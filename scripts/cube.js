@@ -61,5 +61,17 @@
     },
     harmonicVoice(note) {
       AudioEngine.playNote(note.midi,note.release-note.attack,note.velocity/127,note.attack,state.instrument);
+    },
+    harmonicUnlock() {
+      if(state.instrument==='piano') AudioEngine.preloadInstrument('piano');
+    },
+    showPianoStatus({kind,text}) {
+      if(state.instrument!=='piano') return;
+      const badge=document.getElementById('sampleStatusBadge');
+      badge.textContent=text;
+      badge.className='sample-badge '+kind;
+    },
+    harmonicAudioStatus() {
+      if(state.instrument==='piano') editor.showPianoStatus(pianoStatus());
     }
   };

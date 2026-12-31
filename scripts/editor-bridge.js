@@ -76,6 +76,7 @@
       summary, snapshot:editor.snapshot, export:editor.performance,
       activate() {
         hostAudio.active=true;
+        if(harmonic) editor.harmonicAudioStatus?.();
         window.dispatchEvent(new Event('resize'));
         return summary();
       },

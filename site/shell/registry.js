@@ -17,10 +17,11 @@
   });
 
   // Session metadata only. Musical values live in each native editor.
-  Harmonia.createProject=(uuid=()=>crypto.randomUUID())=>{
+  Harmonia.createProject=(uuid=()=>crypto.randomUUID(),recovery=null)=>{
     const created=new Date().toISOString();
     const records=new Map(), last=new Map();
-    let project=Object.freeze({id:uuid(),title:'Untitled project',format:'session/1',created,modified:created,revision:0});
+    let project=Object.freeze({id:recovery?.projectId??uuid(),title:recovery?.title??'Untitled project',
+      format:'session/1',created,modified:created,revision:0});
     let view=null;
     function commit(fields={}) {
       project=Object.freeze({...project,...fields,revision:project.revision+1,modified:new Date().toISOString()});

@@ -27,9 +27,24 @@
   }
 
   const {registry}=Harmonia;
-  const project=Harmonia.project=Harmonia.createProject();
   const harmony=Harmonia.harmony;
-  const progressions=Harmonia.progressions=harmony.store(project.identity.id);
+  const recoveryKey='harmonia.shared-session.v1';
+  let recovery, recoveryError, lastRecovery;
+  const recoveredRevisions=new Map();
+  try {
+    lastRecovery=sessionStorage.getItem(recoveryKey);
+    if(lastRecovery) {
+      const data=JSON.parse(lastRecovery);
+      if(data.version!==1 || typeof data.projectId!=='string' || !data.projectId ||
+         typeof data.title!=='string' || !Array.isArray(data.documents)) throw Error('Invalid recovery data');
+      const restored=harmony.store(data.projectId);
+      for(const doc of data.documents) restored.add(doc);
+      recovery={data,restored};
+    }
+  } catch(error) {recoveryError=error}
+  const project=Harmonia.project=Harmonia.createProject(undefined,recovery?.data);
+  const progressions=Harmonia.progressions=recovery?.restored??harmony.store(project.identity.id);
+  for(const doc of progressions.list()) recoveredRevisions.set(doc.id,doc.revision);
   const icons={
     Compose:'M3 7h8M3 12h8M3 17h6M19 16V4l3 3M19 16a4 3 0 1 1-8 0 4 3 0 1 1 8 0',
     Harmony:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7 5l10 5',
@@ -65,8 +80,36 @@
   $('projectName').value=project.identity.title;
   $('projectName').oninput=()=>{
     project.rename($('projectName').value);
+    saveRecovery();
     update();
   };
+  function saveRecovery() {
+    const indicator=$('recoveryStatus');
+    function recoveryWarning(message) {
+      if(indicator.textContent!==message) status(message);
+      indicator.textContent=message;
+    }
+    if(recoveryError) {
+      recoveryWarning('Could not read shared recovery. Download your progression to safeguard changes.');
+      return;
+    }
+    const documents=progressions.list();
+    // Keep the last shared selection even while exploring an independent editor.
+    const activeId=shared?.id ?? (progressions.read(recovery?.data.activeId)?.id||null);
+    const editor=shared && active?.sharedDocument ? active.app : recovery?.data.editor;
+    const snapshot={version:1,projectId:project.identity.id,title:project.identity.title,activeId,editor,documents};
+    try {
+      const encoded=JSON.stringify(snapshot);
+      if(encoded!==lastRecovery) sessionStorage.setItem(recoveryKey,encoded);
+      lastRecovery=encoded;
+      recovery={data:snapshot};
+      recoveredRevisions.clear();
+      for(const doc of documents) recoveredRevisions.set(doc.id,doc.revision);
+      indicator.textContent='Shared progressions saved for refresh in this tab.';
+    } catch {
+      recoveryWarning('Shared recovery could not be saved. Download your progression before refreshing.');
+    }
+  }
   const triggers=['fileMenu','workspaceMenu','editorMenu','more'].map($);
   const panel=button=>$(button.getAttribute('aria-controls'));
   let opened=null;
@@ -221,6 +264,7 @@
       main.inert=false;
       $('editors').inert=false;
       $('workspace').classList.remove('busy');
+      saveRecovery();
       update();
       if(queuedEditor) {
         const editor=queuedEditor;
@@ -408,7 +452,8 @@
     });
   }
   function isUnsaved(doc) {
-    return saved.get(doc.id)!==doc.revision && !(doc.revision===0 && doc.source.provenance.draft);
+    return recoveredRevisions.get(doc.id)!==doc.revision && saved.get(doc.id)!==doc.revision &&
+      !(doc.revision===0 && doc.source.provenance?.draft);
   }
   function harmonicEditor() {
     return ['cube','tonnetz'].includes(project.view?.editor)?project.view.editor:'cube';
@@ -538,5 +583,11 @@
   update();
   status('Starting Cube Dance…');
   if(independentStartup) navigate('cube');
-  else run(()=>addHarmony(blankProgression('Main Progression',true)));
+  else run(async()=>{
+    const restored=progressions.read(recovery?.data.activeId)??progressions.list()[0];
+    if(!restored) return addHarmony(blankProgression('Main Progression',true));
+    const preferred=recovery?.data.editor==='tonnetz'?'tonnetz':'cube';
+    await showShared(preferred,restored);
+    shared=restored;
+  });
 })();

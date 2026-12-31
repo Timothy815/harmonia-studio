@@ -6,7 +6,7 @@ export const {JSDOM}=createRequire(import.meta.url)(process.env.HARMONIA_JSDOM |
 export async function host(app, options={}) {
   const messages=[], errors=[];
   const origin='http://127.0.0.1:8732';
-  const parent=options.parent || {postMessage(message,target){
+  const parent=options.parent || {Harmonia:options.shell,postMessage(message,target){
     assert.equal(target,origin);
     messages.push(structuredClone(message));
   }};

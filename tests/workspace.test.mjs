@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import {host,JSDOM} from './host.mjs';
 import {challengingHarmony} from './harmony-fixture.mjs';
 
-async function workspace(query,exercise) {
+async function workspace(query,exercise,recovery) {
   const url='http://127.0.0.1:8732/harmonia-studio/?workspace'+query;
   const dom=new JSDOM(readFileSync('site/index.html','utf8'),{url,runScripts:'outside-only'});
   const w=dom.window, origin=w.location.origin;
   const byId=id=>w.document.getElementById(id);
   const errors=[], frames=[], playback=[];
   const hostedFrames=new WeakMap();
+  if(recovery) w.sessionStorage.setItem('harmonia.shared-session.v1',recovery);
   Object.assign(w,{isSecureContext:true,TextEncoder,TextDecoder,File,structuredClone});
   w.addEventListener('error',e=>errors.push(e.error));
   const editors=byId('editors');
@@ -24,7 +25,7 @@ async function workspace(query,exercise) {
     append(frame);
     const peer=frame.contentWindow;
     peer.focus=()=>{};
-    const parent={postMessage(data,targetOrigin){
+    const parent={Harmonia:w.Harmonia,postMessage(data,targetOrigin){
       assert.equal(targetOrigin,origin);
       if(data.type==='result'&&Array.isArray(data.value?.events)&&typeof data.value.timers==='number')
         playback.push(structuredClone(data.value));
@@ -221,6 +222,35 @@ test('workspace routes actual editor messages and retains two independent transf
     assert.equal(w.Harmonia.progressions.read(reference.id).revision,0);
     assert.deepEqual(errors,[]);
 }));
+
+test('refresh restores the named progression, exact music and shared undo history',async()=>{
+  let checkpoint, head;
+  await workspace('',async({w,byId,settle,visible,click})=>{
+    (await visible()).click('#btnAddCurrent');
+    await new Promise(resolve=>setImmediate(resolve));
+    await settle();
+    await click('tonnetz');
+    (await visible()).click('[data-td-shift="12"]');
+    await new Promise(resolve=>setImmediate(resolve));
+    await settle();
+    const doc=w.Harmonia.progressions.list()[0];
+    assert.equal(doc.revision,2);
+    head=JSON.stringify(doc);
+    checkpoint=w.sessionStorage.getItem('harmonia.shared-session.v1');
+    assert.match(byId('recoveryStatus').textContent,/saved for refresh/);
+  });
+  await workspace('',async({w,settle,visible,click})=>{
+    assert.equal(JSON.stringify(w.Harmonia.progressions.list()[0]),head);
+    assert.equal(w.Harmonia.project.view.editor,'tonnetz');
+    await click('cube');
+    (await visible()).click('#btnUndo');
+    await new Promise(resolve=>setImmediate(resolve));
+    await settle();
+    assert.equal(w.Harmonia.progressions.list()[0].revision,3);
+    assert.deepEqual(Array.from(w.Harmonia.progressions.list()[0].music.noteEvents,n=>n.midi),
+      JSON.parse(head).music.noteEvents.map(n=>n.midi-12));
+  },checkpoint);
+});
 
 test('default shared editing composes in both editors and preserves notes through 100 switches',()=>workspace('',
   async({w,byId,click,settle,editors,errors,visible,playback})=>{

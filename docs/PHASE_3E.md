@@ -4,6 +4,8 @@ Launch **Start Workspace.command** and open [Harmonia Studio](http://127.0.0.1:8
 
 Click a Cube Dance vertex or a Tonnetz triad to audition a chord before adding it. The editor's Play or Replay button auditions the current chord. Section and Song play the corresponding shared notes. **Progression tools** sits inside the editor and opens on demand for section, chord and additional edit controls.
 
+The first shared audition starts Salamander downloads from the original sample host. While samples load, a synth preview stays playable. Both editors reuse the decoded bank for that page, including after switching tabs or replacing an editor frame. The audio status shows whether samples are ready or the synth fallback is active. Localhost serves the editors. The piano samples still require a connection to the sample host.
+
 | Shared operation | Current behavior |
 | --- | --- |
 | Add and delete | Create major or minor triads through the current editor's voicing engine. Delete the chord and its owned notes. |
@@ -24,6 +26,8 @@ The frame posts an intent through the existing origin- and instance-checked brid
 Events are matched by permanent ID and chord ownership. Voicing changes keep each edited note's ID, gate, velocity and onset. Literal transposition applies to all owned pitched notes. An unsupported or ambiguous assignment is refused instead of changing unrelated notes. Stale native geometry hints are excluded from projection after a harmonic change. Authored geometry and source data remain in the document. The shell carries selection and view coordinates across projections. Switching a current head creates no musical transactions. The explicit event plan is the only input to shared playback.
 
 The version 1 development recovery file now supports musical edits and undo/redo history. Phase 3D files load into Phase 3E. Phase 3D readers can refuse files that contain the new transaction types. Native backups and independent transfer files retain their existing formats.
+
+Shared progressions, history, project identity and the last shared editor are also saved in browser session storage after accepted edits. A refresh in the same tab restores them. Download a shared file for a portable backup or before closing the tab. File reports storage failures and unsaved work retains the leave-page warning.
 
 ## Verification
 

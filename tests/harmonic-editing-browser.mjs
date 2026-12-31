@@ -129,6 +129,9 @@ try {
   await visible().locator('#playSongBtn').click();
   await page.click('#panic');
   await page.locator('#transferStatus').filter({hasText:'All editors stopped'}).waitFor();
+  await page.reload();
+  await page.waitForSelector('#workspace:not(.busy) #tonnetz[aria-pressed=true]');
+  assert.deepEqual(await head(),result);
   assert.deepEqual(errors,[]);
   console.log('Chromium: bidirectional editing, cross-editor undo, 100 switches and exact MIDI event preservation');
 } finally {await browser.close()}
