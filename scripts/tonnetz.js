@@ -64,9 +64,12 @@
     const pattern=step && hostPatterns?.enabled && hostPatterns.byChord[step.id];
     if (!pattern || ownedNotes(step).length>0) return buildGrooveEvents(notes, bassMidi, beats, state.groove);
     const sorted=[...new Set(notes)].sort((a,b)=>a-b);
-    const full=bassMidi!==null && !sorted.includes(bassMidi)?[bassMidi,...sorted]:sorted;
-    return Harmonia.patterns.renderChord({startTick:0,durationTicks:Math.round(beats*960),midi:full},pattern,hostPatterns.swing)
-      .map(e=>({offsetBeats:e.startTick/960,durBeats:e.durationTicks/960,notes:[e.midi],vel:e.velocity}));
+    const out=Harmonia.patterns.renderChord({startTick:0,durationTicks:Math.round(beats*960),midi:sorted},pattern,hostPatterns.swing)
+      .map(e=>({offsetBeats:e.startTick/960,durBeats:e.durationTicks/960,notes:[e.midi],vel:e.velocity,hosted:true}));
+    // Cube emits the separate bass as its own held event, not as part of the pattern's note set.
+    if (bassMidi!==null && bassMidi!==undefined && bassMidi!==sorted[0])
+      out.push({offsetBeats:0,durBeats:beats,notes:[bassMidi],vel:90,hosted:true});
+    return out;
   }
   let requestedTone=false;
   const editor = {
@@ -89,12 +92,9 @@
         const dur=Math.max(1,Math.round(Number.isFinite(step.durationTicks)&&step.durationTicks>0?step.durationTicks:(step.beats||2)*ppq));
         const start=Number.isFinite(step.startTick)?step.startTick:cursor;
         cursor=start+dur;
-        const pc=(step.bassPc!==null && step.bassPc!==undefined)?step.bassPc:state.pedalBassPc;
-        const bass=pcToBassMidi(pc);
         const sorted=[...notes].sort((a,b)=>a-b);
-        const full=bass!==null && !sorted.includes(bass)?[bass,...sorted]:sorted;
-        if (!full.length) continue;
-        out.push({id:ensureStepId(step),startTick:start,durationTicks:dur,midi:[...new Set(full)].sort((a,b)=>a-b),
+        if (!sorted.length) continue;
+        out.push({id:ensureStepId(step),startTick:start,durationTicks:dur,midi:[...new Set(sorted)],
           asPlayed:ownedNotes(step).length>0,style:state.groove});
       }
       return out;

@@ -101,7 +101,7 @@ export function runtime(app) {
     html=html.replaceAll(grooveCall,'playGrooveForStep(state.activeNotes, pcToBassMidi(effBassPc), beats, step);');
     replace('function playGrooveForStep(chordNotes, bassMidi, beats) {','function playGrooveForStep(chordNotes, bassMidi, beats, step) {');
     replace('const events = buildGrooveEvents(chordNotes, bassMidi, beats, state.groove);','const events = hostGrooveEvents(step, chordNotes, bassMidi, beats);');
-    replace('const trigger = () => playMidiNotes(ev.notes, durSec, false);','const trigger = () => playMidiNotes(ev.notes, durSec, false, ev.vel);');
+    replace('const trigger = () => playMidiNotes(ev.notes, durSec, false);','const trigger = () => playMidiNotes(ev.notes, durSec, false, ev.hosted ? ev.vel : null);');
     replace('function playMidiNotes(midiArray, durationSec = null, includePedal = true) {','function playMidiNotes(midiArray, durationSec = null, includePedal = true, vel = null) {');
     replace('inst.triggerAttackRelease(midiToTone(m), dur, now + i * 0.06, 0.8);','inst.triggerAttackRelease(midiToTone(m), dur, now + i * 0.06, vel ? vel / 127 : 0.8);');
     replace('inst.triggerAttackRelease(sorted.map(midiToTone), dur, now, 0.78);','inst.triggerAttackRelease(sorted.map(midiToTone), dur, now, vel ? vel / 127 : 0.78);');

@@ -275,6 +275,9 @@ test('IT31 tonnetz audition and MIDI export render chord patterns',async()=>{
   h.call('activate');
   const P=h.w.Harmonia.patterns, chords=h.call('chords');
   assert.equal(chords[0].asPlayed,false);
+  const sel=h.w.document.getElementById('pedalBassSelect'); sel.value='7'; sel.dispatchEvent(new h.w.Event('change',{bubbles:true}));
+  const bassMidi=43;
+  assert.ok(!chords[0].midi.includes(bassMidi),'chords() reports chord notes only');
   h.call('setPatterns',{byChord:{[chords[0].id]:P.preset('travis')},swing:30});
   const want=JSON.parse(JSON.stringify(P.renderChord(chords[0],P.preset('travis'),30).map(e=>[e.startTick/960,e.midi,e.velocity])));
   const heard=[];
@@ -282,8 +285,9 @@ test('IT31 tonnetz audition and MIDI export render chord patterns',async()=>{
   h.w.dispatchEvent(new h.w.Event('click'));
   h.call('auditionChord',{id:chords[0].id});
   await new Promise(r=>setTimeout(r,2500));
-  assert.ok(heard.length>=want.length,'audition played the rendered events '+heard.length+'/'+want.length+' '+JSON.stringify([heard,want,chords[0].durationTicks]));
-  assert.deepEqual(JSON.parse(JSON.stringify(heard.map(x=>x[0]))),want.map(w=>[w[1]]));
+  assert.ok(heard.length>=want.length+1,'audition played the rendered events '+heard.length+'/'+want.length+' '+JSON.stringify([heard,want,chords[0].durationTicks]));
+  const flat=JSON.parse(JSON.stringify(heard.map(x=>x[0][0]))).sort((a,b)=>a-b);
+  assert.deepEqual(flat,[...want.map(w=>w[1]),bassMidi].sort((a,b)=>a-b),'pitches are renderChord(notes only) plus a separate bass');
   // MIDI export: capture the blob.
   let blob=null;
   h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';};
@@ -297,7 +301,7 @@ test('IT31 tonnetz audition and MIDI export render chord patterns',async()=>{
     if(st===0x90)ons.push([tick/480,bytes[i+1],bytes[i+2]]);
     i+=3;}
   const first=ons.filter(o=>o[0]<chords[0].durationTicks/960).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
-  assert.deepEqual(first,want.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]));
+  assert.deepEqual(first,[...want,[0,bassMidi,90]].sort((a,b)=>a[0]-b[0]||a[1]-b[1]),'export has patterned notes plus a separate held bass');
 });
 test('IT28 setPatterns rejects unknown payload keys',async()=>{
   const h=await open('cube');
