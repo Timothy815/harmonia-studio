@@ -21,6 +21,11 @@
       warnings.push('Percussion events are retained. Audition uses pitched voices.');
     const existing=[...document.body.children];
     for(const el of existing) el.inert=true;
+    if(plan.editing) {
+      const style=document.createElement('style');
+      style.textContent='[inert] :is(button,select,input), :is(button,select,input)[inert] { opacity:.52 }';
+      document.head.append(style);
+    }
     const panel=document.createElement('dialog');
     panel.setAttribute('aria-label','Shared harmonic progression');
     panel.style.cssText='position:fixed; inset:auto 8px 8px auto; margin:0; z-index:99999; width:min(390px, calc(100% - 16px)); max-height:55vh; overflow:auto; color:#eff4fc; background:#141d2cf5; border:1px solid #46536a; border-radius:9px; padding:12px; font:13px/1.5 system-ui';
@@ -35,7 +40,7 @@
       return el;
     };
     add('strong',mse.metadata.title+' · Shared view');
-    add('div','Shared musical editing is pending.');
+    if(!plan.editing) add('div','Read-only projection');
     const section=add('select','');
     section.id='sharedSection';
     section.setAttribute('aria-label','Section');
@@ -75,6 +80,7 @@
         visual?.available?(visual.inferred?'Inferred geometry':'Native geometry'):'No native geometry'].filter(Boolean).join(' · '):
         'No chord selected';
       audition.disabled=!selected;
+      harmonic.refreshControls?.();
       notifyHarmonic();
     };
     section.onchange=()=>harmonic.select();
@@ -108,6 +114,8 @@
     };
     stop.onclick=()=>{hostAudio.stop();notifyHarmonic()};
     harmonic.select();
+    if(plan.editing) installHarmonicControls({add,panel,section,history:plan.editing,
+      selected:()=>mse.chords.find(c=>c.id===chord.value),play:play.onclick,audition:audition.onclick,stop:stop.onclick});
   }
 
   // Bound by the existing origin-checked bridge.

@@ -60,7 +60,10 @@ export async function measure(page) {
   assert.ok(result.height<=44);
   for(const id of ['workspaceMenu','fileMenu','panic','expand']) assert.ok(result.ids.includes(id),id);
   if(await page.isVisible('#editors')) {
-    for(const id of [result.width<720?'editorMenu':'cube',result.width<980?'more':'preview'])
+    const expected=[result.width<720?'editorMenu':'cube'];
+    if(!await page.evaluate(()=>Harmonia.project.view.documentId===document.getElementById('progressions').value))
+      expected.push(result.width<980?'more':'preview');
+    for(const id of expected)
       assert.ok(result.ids.includes(id),'missing '+id);
   }
   return result.height;
@@ -143,7 +146,7 @@ export async function warmCache(browser) {
   await once(server,'listening');
   const page=await browser.newPage();
   try {
-    const url='http://127.0.0.1:'+server.address().port+'/?workspace';
+    const url='http://127.0.0.1:'+server.address().port+'/?workspace&independent';
     await page.goto(url);
     assert.ok((await page.locator('#workspace').boundingBox()).height>200);
     await page.goto(url+'&seed');

@@ -16,12 +16,20 @@ export function runtime(app) {
   const guard=anchor=>insert(anchor,'    if (!hostAudio.allowed) return;');
   // Scope bridge and integration hooks to the editor's private closure.
   const end='})();\n</script>\n</body>';
-  replace(end,['scripts/'+app+'.js','scripts/harmonic-view.js','scripts/editor-bridge.js'].map(read).join('\n')+'\n'+end);
+  replace(end,['scripts/'+app+'.js','scripts/harmonic-controls.js','scripts/harmonic-view.js','scripts/editor-bridge.js'].map(read).join('\n')+'\n'+end);
   if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
     replace('return { init, draw,', `return {
+      sharedCamera(value) {
+        if(value) {
+          ({yaw,pitch,zoom,panX,panY}=value);
+          state.viewMode=value.viewMode;
+          draw();
+        }
+        return {yaw,pitch,zoom,panX,panY,viewMode:state.viewMode};
+      },
       zoomShared(factor) { zoom=Math.max(.3,Math.min(4,zoom*factor)); draw(); },
       panShared(direction) {
         if(state.viewMode==='3d') yaw+=direction*.22;

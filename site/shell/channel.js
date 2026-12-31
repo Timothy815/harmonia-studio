@@ -2,7 +2,7 @@
   const protocol='harmonia/1';
   const script=document.currentScript || document.querySelector('script[src*="shell/channel.js"]');
   const version=new URL(script.src).search;
-  function connect(app,container,onStatus) {
+  function connect(app,container,onStatus,onIntent) {
     const tool=Harmonia.registry.get(app);
     if (!tool?.runtime || location.origin==='null') throw Error('Unsupported host');
     const frame=document.createElement('iframe'), instance=crypto.randomUUID();
@@ -31,6 +31,8 @@
       } else if (m.type==='status' && validStatus(m.value)) {
         channel.status=m.value;
         onStatus(channel);
+      } else if(m.type==='harmonicIntent' && channel.identity) {
+        onIntent?.(channel,m.value);
       } else if (requests.has(m.id) && ['result','error'].includes(m.type)) {
         const request=requests.get(m.id);
         requests.delete(m.id);

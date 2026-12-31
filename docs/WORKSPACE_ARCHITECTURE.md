@@ -24,6 +24,8 @@ flowchart TD
 
 ## Shared harmonic views
 
+Phase 3E opens a shared Main Progression by default and binds supported editor controls to the shared head. Native independent editing remains available from File. See [Phase 3E](PHASE_3E.md).
+
 Phase 3D adds a progression registry beside the independent native document registry. File selects a shared head. Cube Dance and Tonnetz then open cached, read-only views of that ID. The parent checks the head after staging and carries selected section and chord IDs across tabs. On a successful head change it releases the old shared frames. Native editable frames remain available from File. See [Phase 3D](PHASE_3D.md).
 
 ## Current session contract

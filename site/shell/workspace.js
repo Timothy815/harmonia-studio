@@ -6,14 +6,15 @@
   function status(message) {
     $('detailStatus').textContent=$('transferStatus').title=$('transferStatus').textContent=message;
     clearTimeout(notice);
-    $('transferStatus').hidden=/^(Independent|Planned|No pending|Exchange Preview)/.test(message);
+    $('transferStatus').hidden=/^(Independent|Planned|No pending|Exchange Preview|Shared progression)/.test(message);
     if(!/^(Stopped|Blocked|Use Start)/.test(message))
       notice=setTimeout(()=>$('transferStatus').hidden=true,4500);
   }
   const destinations=[];
-  const sharedFrames=new Map(), selections=new Map(), saved=new Map();
+  const sharedFrames=new Map(), selections=new Map(), saved=new Map(), cameras=new Map();
+  const independentStartup=new URLSearchParams(location.search).has('independent');
   let shared=null;
-  let source, destination, active, pending, sending, busy=false;
+  let source, destination, active, pending, sending, queuedEditor, busy=false;
   const channels=()=>[source,...destinations,...sharedFrames.values()].filter(Boolean);
   $('workspace').hidden=false;
   document.body.classList.add('hosted');
@@ -75,7 +76,7 @@
     $('single').hidden=!single;
     $('single').textContent=single?registry.get(project.view.editor).label+(innerWidth<360?'':' · Planned'):'';
     $('editorMenu').hidden=single || innerWidth>=720;
-    $('more').hidden=group!=='Harmony' || innerWidth>=980;
+    $('more').hidden=group!=='Harmony' || innerWidth>=980 || !!shared && project.view?.editor!=='preview';
     for(const button of triggers) {
       const list=panel(button);
       const inline=button.hidden;
@@ -178,15 +179,16 @@
       (s.playing?' · Playing':'') : registry.get(editor)?.name || 'Exchange Preview';
     document.title=$('current').textContent+' · '+project.identity.title+' · Harmonia Studio';
     const dirty=[...channels().filter(c=>c.status.dirty).map(c=>c.status.title),
-      ...progressions.list().filter(d=>saved.get(d.id)!==d.revision).map(d=>d.title)];
+      ...progressions.list().filter(isUnsaved).map(d=>d.title)];
     $('dirty').textContent=dirty.length?'●':'';
     $('dirty').hidden=!$('dirty').textContent;
     $('dirty').title=dirty.map(title=>'Unsaved · '+title).join('\n');
     $('dirty').setAttribute('aria-label',$('dirty').title);
     $('preview').setAttribute('aria-pressed',String(editor==='preview'));
-    $('preview').hidden=group!=='Harmony';
+    $('preview').hidden=group!=='Harmony'||!!shared;
     $('send').hidden=editor!=='cube' || !source || !!active?.sharedDocument;
-    $('back').hidden=!['tonnetz','preview'].includes(editor);
+    $('back').hidden=editor!=='preview'&&(!!shared||editor!=='tonnetz');
+    $('fileSend').hidden=active?.app!=='cube'||!!active?.sharedDocument;
     $('documents').hidden=destinations.length<2;
     $('native').hidden=$('export').hidden=!active || !!active.sharedDocument;
     $('original').hidden=!active?.receipt;
@@ -220,6 +222,11 @@
       $('editors').inert=false;
       $('workspace').classList.remove('busy');
       update();
+      if(queuedEditor) {
+        const editor=queuedEditor;
+        queuedEditor=null;
+        navigate(editor);
+      }
     }
   }
   async function show(channel,id=channel?.app || 'preview') {
@@ -227,15 +234,20 @@
     const previous=active;
     if(previous) {
       if(previous.sharedDocument) {
-        const {selection}=await previous.call('harmonicStatus');
+        const {selection,camera}=await previous.call('harmonicStatus');
         if(selection) selections.set(previous.sharedDocument.id,selection);
+        cameras.set(previous.app,camera);
       }
       previous.status=await previous.call('deactivate');
     }
     try {
       if(channel) {
-        const selection=selections.get(channel.sharedDocument?.id);
+        const selection=channel.nextSelection||selections.get(channel.sharedDocument?.id);
         if(selection) await channel.call('harmonicSelect',{selection});
+        if(channel.sharedDocument && !channel.cameraRestored && cameras.has(channel.app)) {
+          await channel.call('harmonicCamera',{camera:cameras.get(channel.app)});
+          channel.cameraRestored=true;
+        }
         channel.status=await channel.call('activate');
       }
       project.select(id,channel?.documentId,channel?.sharedDocument);
@@ -255,12 +267,12 @@
       // Hidden candidate canvases need one visible layout pass.
       active.frame.contentWindow.dispatchEvent(new active.frame.contentWindow.Event('resize'));
     }
-    status(active?.sharedDocument?'Shared view · editing pending':id==='preview'?(pending?.failures.length?'Blocked · '+pending.failures.join(', '):'Exchange Preview · independent copy'):
+    status(active?.sharedDocument?'Shared progression':id==='preview'?(pending?.failures.length?'Blocked · '+pending.failures.join(', '):'Exchange Preview · independent copy'):
       active?(pending?'Preview pending':'Independent · session only'):'Planned · standalone only');
     update();
   }
   async function open(app) {
-    const channel=Harmonia.connect(app,$('editors'),update);
+    const channel=Harmonia.connect(app,$('editors'),update,receiveIntent);
     try {
       await channel.ready;
       channel.frame.contentWindow.addEventListener('keydown',shortcut,true);
@@ -351,9 +363,13 @@
       await show(id==='cube'?source:id==='tonnetz'?destination:null,id);
   }
   function navigate(id) {
+    if(busy) {
+      queuedEditor=id;
+      return;
+    }
     return run(()=>navigateTo(id));
   }
-  async function showShared(app,doc) {
+  async function showShared(app,doc,nextSelection,current=()=>progressions.read(doc.id)) {
     const cached=sharedFrames.get(app);
     if(cached?.sharedDocument===doc) {
       await show(cached);
@@ -361,11 +377,13 @@
     }
     const candidate=await open(app);
     const adapter=harmony.adapter(app);
-    await adapter.stage(candidate,doc,()=>progressions.read(doc.id));
+    await adapter.stage(candidate,doc,current,true);
     candidate.documentId=doc.id;
     candidate.sharedDocument=doc;
+    candidate.nextSelection=nextSelection;
     try {await show(candidate)}
     catch(e) {candidate.dispose();throw e}
+    delete candidate.nextSelection;
     for(const [id,frame] of sharedFrames) {
       if(frame.sharedDocument!==doc) {
         frame.dispose();
@@ -373,6 +391,24 @@
       }
     }
     sharedFrames.set(app,candidate);
+  }
+  function receiveIntent(channel,message) {
+    if(channel!==active||!shared||message?.id!==shared.id||!channel.sharedDocument) return;
+    run(async()=>{
+      const previous=shared;
+      const change=message.intent;
+      const prepared=progressions.prepare({id:previous.id,baseRevision:message.baseRevision,
+        transaction:crypto.randomUUID(),editor:channel.app,change});
+      const {next}=prepared;
+      const added=change.type==='insert'?next.music.chords.find(c=>!previous.music.chords.some(p=>p.id===c.id)):null;
+      const section=change.type==='sectionAdd'?next.music.sections.at(-1):null;
+      const selection=added||section?{sectionId:added?.sectionId||section?.id||'',chordId:added?.id??null}:null;
+      await showShared(channel.app,next,selection,()=>progressions.read(previous.id)===previous?next:null);
+      shared=progressions.publish(prepared);
+    });
+  }
+  function isUnsaved(doc) {
+    return saved.get(doc.id)!==doc.revision && !(doc.revision===0 && doc.source.provenance.draft);
   }
   function harmonicEditor() {
     return ['cube','tonnetz'].includes(project.view?.editor)?project.view.editor:'cube';
@@ -394,14 +430,18 @@
   }
   $('progressions').onchange=()=>run(()=>selectHarmony(progressions.read($('progressions').value)||null));
   $('referenceHarmony').onclick=()=>run(()=>addHarmony(harmony.create(project.identity.id,Harmonia.cube.reference(),{app:'cube',reference:true})));
+  function blankProgression(name,draft=false) {
+    const mse=Harmonia.cube.reference();
+    for(const key of ['chords','noteEvents','tracks','markers','automation','keySignatureMap']) mse[key]=[];
+    mse.sections=[{id:crypto.randomUUID(),name:'Section A',key:'A',startTick:0,durationTicks:0}];
+    mse.metadata={title:name,ticksPerQuarter:960,totalDurationTicks:0,bpm:84};
+    mse.extensions={};
+    return harmony.create(project.identity.id,mse,{draft});
+  }
   $('emptyHarmony').onclick=()=>run(()=>{
     const name=window.prompt('Progression name','New progression')?.trim();
     if(!name) return;
-    const mse=Harmonia.cube.reference();
-    for(const key of ['chords','noteEvents','sections','tracks','markers','automation','keySignatureMap']) mse[key]=[];
-    mse.metadata={title:name,ticksPerQuarter:960,totalDurationTicks:0,bpm:84};
-    mse.extensions={};
-    return addHarmony(harmony.create(project.identity.id,mse));
+    return addHarmony(blankProgression(name));
   });
   $('captureHarmony').onclick=()=>run(async()=>{
     if(!active || active.sharedDocument) return;
@@ -411,10 +451,11 @@
     const title=window.prompt('Progression title',shared.title)?.trim();
     if(!title || title===shared.title) return;
     const previous=shared;
-    const next=progressions.accept({id:shared.id,baseRevision:shared.revision,transaction:crypto.randomUUID(),
+    const prepared=progressions.prepare({id:shared.id,baseRevision:shared.revision,transaction:crypto.randomUUID(),
       editor:'workspace',change:{type:'rename',title}});
-    try {await selectHarmony(next)}
-    catch(e) {progressions.rollback(previous,next);throw e}
+    await showShared(harmonicEditor(),prepared.next,null,
+      ()=>progressions.read(previous.id)===previous?prepared.next:null);
+    shared=progressions.publish(prepared);
   });
   $('duplicateHarmony').onclick=()=>run(()=>addHarmony(harmony.duplicate(shared)));
   $('removeHarmony').onclick=()=>run(async()=>{
@@ -458,6 +499,8 @@
     leaveShared();
   });
   $('send').onclick=()=>run(send);
+  $('fileSend').onclick=$('send').onclick;
+  $('filePreview').onclick=$('preview').onclick;
   $('ack').onchange=update;
   $('accept').onclick=()=>run(approve);
   $('differences').onclick=()=>{
@@ -484,7 +527,7 @@
     active?.call('activate').catch(e=>status(e.message));
   };
   window.addEventListener('beforeunload',event=>{
-    if(pending || channels().some(c=>c.status.dirty) || progressions.list().some(d=>saved.get(d.id)!==d.revision)) {
+    if(pending || channels().some(c=>c.status.dirty) || progressions.list().some(isUnsaved)) {
       event.preventDefault();
       event.returnValue=true;
     }
@@ -494,5 +537,6 @@
   });
   update();
   status('Starting Cube Dance…');
-  navigate('cube');
+  if(independentStartup) navigate('cube');
+  else run(()=>addHarmony(blankProgression('Main Progression',true)));
 })();

@@ -59,6 +59,11 @@
       notify();
     }
     notifyHarmonic=notify;
+    submitHarmonic=intent=>{
+      if(!hostAudio.active || !harmonic?.plan.editing) return;
+      const {id,revision}=harmonic.plan;
+      send({type:'harmonicIntent',value:{id,baseRevision:revision,intent}});
+    };
     // Conservative: even changes to editor preferences might be part of a native save.
     for (const type of ['input','change','click','drop','keydown']) {
       document.addEventListener(type,()=>{
@@ -96,7 +101,12 @@
       },
       harmonicStatus() {
         if(!harmonic) throw Error('No shared projection');
-        return {selection:harmonic.selection,timers:hostAudio.timers.size,events:harmonic.schedule,playing:harmonic.playing};
+        return {selection:harmonic.selection,timers:hostAudio.timers.size,events:harmonic.schedule,
+          playing:harmonic.playing,camera:editor.harmonicCamera()};
+      },
+      harmonicCamera({camera}) {
+        if(!harmonic) throw Error('No shared projection');
+        return editor.harmonicCamera(camera);
       }
     });
     if (editor.parse) Object.assign(operations,{
@@ -133,7 +143,7 @@
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
             Object.keys(payload).sort().join()!==({preview:'text,transaction',accept:'transaction',
-              harmonicLoad:'plan',harmonicSelect:'selection'}[m.op]||''))
+              harmonicLoad:'plan',harmonicSelect:'selection',harmonicCamera:'camera'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});

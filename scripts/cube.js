@@ -32,6 +32,23 @@
     harmonicClear(){document.getElementById('graphCanvas').style.visibility='hidden'},
     harmonicZoom:factor=>GraphViewport.zoomShared(factor),
     harmonicPan:direction=>GraphViewport.panShared(direction),
+    harmonicCamera:value=>GraphViewport.sharedCamera(value),
+    harmonicChord(root,quality) {
+      const vertex=GRAPH.byId.get((quality==='min'?'m':quality==='aug'?'A':'M')+'_'+root);
+      if(!vertex) throw Error('No graph vertex for that chord');
+      return {root,quality,symbol:vertex.label,voicing:computeVoicing(vertex.id,'root')};
+    },
+    harmonicTransform(chord,axis) {
+      const geometry=editor.harmonicGeometry(chord.id,chord);
+      if(!geometry.available) throw Error('No exact Cube Dance vertex for this chord');
+      const vertex=GRAPH.byId.get(invertVertex(geometry.vertexId,axis));
+      if(!vertex) throw Error('No exact graph inversion for this axis');
+      const voicing=chord.resolvedMidiNotes.map(midi=>{
+        const target=mod12(axis-midi);
+        return midi+pcSignedStep(mod12(midi),target);
+      });
+      return {root:vertex.root,quality:vertex.mseQuality,voicing};
+    },
     harmonicVoice(note) {
       AudioEngine.playNote(note.midi,note.release-note.attack,note.velocity/127,note.attack,state.instrument);
     }

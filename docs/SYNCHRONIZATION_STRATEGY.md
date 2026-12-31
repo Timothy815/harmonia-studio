@@ -1,5 +1,7 @@
 # Synchronization strategy
 
+Phase 3E implements the initial single-writer editing path, staged publication and cross-editor musical undo/redo. See [Phase 3E](PHASE_3E.md) for the supported commands and verification.
+
 Phase 3D implements read-only heads, version-checked staging, stable selection and a rename transaction with rollback. The musical write protocol below is future work. See [Phase 3D](PHASE_3D.md) for the implemented workflow.
 
 ## Use MSE at the boundary

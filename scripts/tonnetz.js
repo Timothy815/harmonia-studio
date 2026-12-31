@@ -102,6 +102,29 @@
       state.panX+=direction*30;
       renderCanvas();
     },
+    harmonicCamera(value) {
+      if(value) {
+        Object.assign(state,{zoom:value.zoom,panX:value.panX,panY:value.panY});
+        document.getElementById('transformDrawer')?.classList.toggle('open',value.drawer);
+        renderCanvas();
+      }
+      return {zoom:state.zoom,panX:state.panX,panY:state.panY,
+        drawer:document.getElementById('transformDrawer')?.classList.contains('open')};
+    },
+    harmonicChord(root,quality) {
+      return {root,quality,symbol:chordLabel(root,quality),voicing:computeVoicingForMode(root,quality,null,'root')};
+    },
+    harmonicTransform(chord,op) {
+      if(!['P','L','R'].includes(op)||!editor.harmonicGeometry(chord.id,chord).available)
+        throw Error('P, L and R require an exact Tonnetz triad');
+      const {root,quality}=applyTransform(chord.rootPitchClass,chord.quality,op);
+      const pcs=[root,mod12(root+(quality==='min'?3:4)),mod12(root+7)];
+      const original=chord.resolvedMidiNotes;
+      const missing=pcs.filter(pc=>!original.some(midi=>mod12(midi)===pc));
+      if(missing.length!==1) throw Error('Transform requires one moving pitch class');
+      return {root,quality,voicing:original.map(midi=>pcs.includes(mod12(midi))?midi:
+        Math.round((midi-missing[0])/12)*12+missing[0])};
+    },
     harmonicVoice(note) {
       const handle='shared_'+note.id;
       if(!window.__TONNETZ_PLAYBACK_DEBUG__) window.__TONNETZ_PLAYBACK_DEBUG__={};

@@ -2,6 +2,12 @@
   const uuid=()=>crypto.randomUUID();
   const ppq=960;
   const lists=['sections','tracks','chords','noteEvents','tempoMap','timeSignatureMap','keySignatureMap','automation','markers'];
+  function validChange(change) {
+    if(change?.type==='rename') return typeof change.title==='string';
+    if(['undo','redo'].includes(change?.type)) return typeof change.target==='string';
+    return change?.type==='music' && change.intent && ['forward','inverse'].every(key=>
+      change[key] && Object.keys(change[key]).every(field=>Harmonia.harmonicEdits?.keys.includes(field)));
+  }
   function freeze(value) {
     if(value && typeof value==='object' && !Object.isFrozen(value)) {
       Object.values(value).forEach(freeze);
@@ -40,7 +46,7 @@
     for(const item of [...mse.sections,...mse.chords,...mse.noteEvents])
       if(item.startTick+item.durationTicks>doc.music.endTick) throw Error('Event exceeds declared duration');
     if(doc.history.length!==doc.revision || doc.history.some((r,i)=>r.baseRevision!==i ||
-        typeof r.id!=='string' || !r.id || typeof r.editor!=='string' || r.change?.type!=='rename') ||
+        typeof r.id!=='string' || !r.id || typeof r.editor!=='string' || !validChange(r.change)) ||
         new Set(doc.history.map(r=>r.id)).size!==doc.history.length)
       throw Error('Invalid revision history');
     return freeze(doc);
@@ -108,15 +114,37 @@
         return this.add({...doc,projectId,id:docs.has(doc.id)?uuid():doc.id,
           recoveredFrom:{projectId:doc.projectId,id:doc.id,revision:doc.revision}});
       },
-      accept({id,baseRevision,transaction,editor,change}) {
+      prepare({id,baseRevision,transaction,editor,change}) {
         const doc=docs.get(id);
-        const title=change?.title?.trim();
-        if(!doc || doc.revision!==baseRevision || change?.type!=='rename' || !title ||
+        if(!doc || doc.revision!==baseRevision ||
            doc.history.some(entry=>entry.id===transaction)) throw Error('Invalid or stale harmonic revision');
-        const next=validate({...doc,title,revision:baseRevision+1,modified:new Date().toISOString(),
-          history:[...doc.history,{id:transaction,baseRevision,editor,change:{type:'rename',title},previousTitle:doc.title}]});
-        docs.set(id,next);
+        let title=doc.title,music=doc.music,entry;
+        if(change?.type==='rename') {
+          title=change.title?.trim();
+          if(!title) throw Error('Enter a progression title');
+          entry={type:'rename',title};
+        } else if(change?.type==='undo'||change?.type==='redo') {
+          const target=Harmonia.harmonicEdits.history(doc.history)[change.type].at(-1);
+          if(!target) throw Error('Nothing to '+change.type);
+          music={...music,...target.change[change.type==='undo'?'inverse':'forward']};
+          entry={type:change.type,target:target.id};
+        } else {
+          const intent=structuredClone(change);
+          entry={type:'music',intent,...Harmonia.harmonicEdits.edit(music,intent,uuid)};
+          music={...music,...entry.forward};
+        }
+        const next=validate({...doc,title,music,revision:baseRevision+1,modified:new Date().toISOString(),
+          history:[...doc.history,{id:transaction,baseRevision,editor,change:entry,previousTitle:doc.title}]});
+        return {previous:doc,next};
+      },
+      publish({previous,next}) {
+        if(docs.get(next.id)!==previous || previous.id!==next.id || next.revision!==previous.revision+1)
+          throw Error('Cannot publish an outdated harmonic revision');
+        docs.set(next.id,next);
         return next;
+      },
+      accept(proposal) {
+        return this.publish(this.prepare(proposal));
       },
       rollback(previous,next) {
         if(docs.get(next.id)!==next || previous.id!==next.id ||
@@ -156,6 +184,8 @@
       if(Array.isArray(mappings)) {
         const byId=new Map(music.chords.map(c=>[c.sourceId??c.id,c.id]));
         for(const mapping of mappings) if(byId.has(mapping.chordId)) mapping.chordId=byId.get(mapping.chordId);
+        const stale=new Set(music.chords.filter(c=>c.geometryEdited).map(c=>c.id));
+        mse.extensions[key][field]=mappings.filter(mapping=>!stale.has(mapping.chordId));
       }
     }
     return {id:doc.id,revision:doc.revision,mse,performance,end:at(music.endTick)};
@@ -170,9 +200,13 @@
         return create(projectId,mse,{app,version:channel.identity.version,documentId:channel.documentId,
           revision:before.revision},native);
       },
-      async stage(channel,doc,current) {
+      async stage(channel,doc,current,editing=false) {
         try {
           const plan=projection(doc);
+          if(editing) {
+            const history=Harmonia.harmonicEdits.history(doc.history);
+            plan.editing={undo:!!history.undo.at(-1),redo:!!history.redo.at(-1)};
+          }
           if(channel.app!==app) throw Error('Wrong harmonic adapter');
           await channel.call('harmonicLoad',{plan});
           const readback=await channel.call('harmonicRead');

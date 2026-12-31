@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import {host,JSDOM} from './host.mjs';
 import {challengingHarmony} from './harmony-fixture.mjs';
 
-test('workspace routes actual editor messages and retains two independent transfers',async()=>{
-  const url='http://127.0.0.1:8732/harmonia-studio/?workspace';
+async function workspace(query,exercise) {
+  const url='http://127.0.0.1:8732/harmonia-studio/?workspace'+query;
   const dom=new JSDOM(readFileSync('site/index.html','utf8'),{url,runScripts:'outside-only'});
   const w=dom.window, origin=w.location.origin;
   const byId=id=>w.document.getElementById(id);
-  const errors=[], frames=[];
+  const errors=[], frames=[], playback=[];
+  const hostedFrames=new WeakMap();
   Object.assign(w,{isSecureContext:true,TextEncoder,TextDecoder,File,structuredClone});
   w.addEventListener('error',e=>errors.push(e.error));
   const editors=byId('editors');
@@ -25,9 +26,12 @@ test('workspace routes actual editor messages and retains two independent transf
     peer.focus=()=>{};
     const parent={postMessage(data,targetOrigin){
       assert.equal(targetOrigin,origin);
+      if(data.type==='result'&&Array.isArray(data.value?.events)&&typeof data.value.timers==='number')
+        playback.push(structuredClone(data.value));
       setImmediate(()=>w.dispatchEvent(new w.MessageEvent('message',{origin,source:peer,data:structuredClone(data)})));
     }};
     const editor=host(frame.src.includes('cube.html')?'cube':'tonnetz',{url:frame.src,parent});
+    hostedFrames.set(frame,editor);
     frames.push(editor);
     peer.postMessage=async(data,targetOrigin)=>{
       assert.equal(targetOrigin,origin);
@@ -49,6 +53,15 @@ test('workspace routes actual editor messages and retains two independent transf
   try {
     for(const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src').split('?')[0],'utf8'));
     await settle();
+    await exercise({w,frames,byId,click,settle,editors,errors,playback,
+      visible:()=>hostedFrames.get(editors.querySelector('iframe:not([hidden])'))});
+  } finally {
+    for(const editor of frames) (await editor).close();
+    w.close();
+  }
+}
+test('workspace routes actual editor messages and retains two independent transfers',()=>workspace('&independent',
+  async({w,frames,byId,click,settle,editors,errors})=>{
     const cube=await frames[0];
     cube.click('#btnAddCurrent');
     const source=()=>JSON.stringify(cube.w.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').noteEvents);
@@ -207,8 +220,114 @@ test('workspace routes actual editor messages and retains two independent transf
     assert.notEqual(editable.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,reference.music.noteEvents[0].midi);
     assert.equal(w.Harmonia.progressions.read(reference.id).revision,0);
     assert.deepEqual(errors,[]);
-  } finally {
-    for(const editor of frames) (await editor).close();
-    w.close();
-  }
-});
+}));
+
+test('default shared editing composes in both editors and preserves notes through 100 switches',()=>workspace('',
+  async({w,byId,click,settle,editors,errors,visible,playback})=>{
+    const {project,progressions}=w.Harmonia;
+    const head=()=>progressions.read(project.view.documentId);
+    const live=visible;
+    async function command(selector,app=live()) {
+      (await app).click(selector);
+      await new Promise(resolve=>setImmediate(resolve));
+      await settle();
+    }
+    assert.equal(progressions.list().length,1);
+    assert.equal(head().music.chords.length,0);
+    await click('tonnetz');
+    await command('#addCustomToProgBtn');
+    assert.equal(head().music.chords.length,1,byId('transferStatus').textContent);
+    const first=head().music.chords[0];
+    const pitches=first.resolvedMidiNotes;
+    await click('cube');
+    const cube0=live();
+    const cubeDoc=(await cube0).w.document;
+    assert.equal(cubeDoc.getElementById('sharedChord').value,first.id);
+    cubeDoc.getElementById('harmonicRoot').value='7';
+    await command('#btnAddCurrent',cube0);
+    assert.equal(head().music.chords.length,2,byId('transferStatus').textContent);
+    const second=head().music.chords[1];
+    assert.equal(second.rootPitchClass,7);
+    await click('tonnetz');
+    const headBefore=head();
+    const tone=(await live()).w;
+    tone.document.getElementById('sharedChord').value=first.id;
+    tone.document.getElementById('sharedChord').dispatchEvent(new tone.Event('change'));
+    await command('[data-td-shift="12"]');
+    assert.deepEqual(Array.from(head().music.chords[0].resolvedMidiNotes),Array.from(pitches,n=>n+12));
+    assert.equal(JSON.stringify(head().music.chords[1]),JSON.stringify(second));
+    assert.equal(head().music.noteEvents[0].id,headBefore.music.noteEvents[0].id);
+    await click('cube');
+    await command('#btnUndo');
+    assert.deepEqual(Array.from(head().music.chords[0].resolvedMidiNotes),Array.from(pitches));
+    await command('#btnRedo');
+    assert.deepEqual(Array.from(head().music.chords[0].resolvedMidiNotes),Array.from(pitches,n=>n+12));
+    await click('tonnetz');
+    await command('[data-td-shift="-12"]');
+    assert.deepEqual(Array.from(head().music.chords[0].resolvedMidiNotes),Array.from(pitches));
+    await command('[data-td-op="P"]');
+    assert.equal(head().music.chords[0].quality,'min',byId('transferStatus').textContent);
+    const duration=(await live()).w.document.getElementById('harmonicTicks');
+    duration.value='1379';
+    await command('#harmonicDuration');
+    assert.equal(head().music.noteEvents[0].durationTicks,1379);
+    await command('#harmonicInvert');
+    assert.equal(head().music.chords[0].inversion,1);
+    await command('#harmonicLater');
+    assert.equal(head().music.chords[1].id,first.id);
+    await command('#harmonicDelete');
+    assert.equal(head().music.chords.length,1);
+    assert.equal(head().music.noteEvents.length,3);
+    await command('#harmonicUndo');
+    assert.equal(head().music.chords.length,2);
+    await click('cube');
+    const priorTransform=head().music.chords.find(c=>c.id===first.id);
+    const target=(await live()).w;
+    target.document.getElementById('sharedChord').value=first.id;
+    target.document.getElementById('sharedChord').dispatchEvent(new target.Event('change'));
+    await command('#harmonicAxis');
+    assert.equal(head().music.chords.find(c=>c.id===first.id).quality,'maj',byId('transferStatus').textContent);
+    await command('#btnUndo');
+    assert.equal(JSON.stringify(head().music.chords.find(c=>c.id===first.id)),JSON.stringify(priorTransform));
+    const untouched=JSON.stringify(head().music.extensions);
+    for(let i=0;i<100;i++) {
+      const app=i%2?'tonnetz':'cube';
+      const before=JSON.stringify(head());
+      await click(app);
+      assert.equal(JSON.stringify(head()),before);
+      if(i%25===0) {
+        const revision=head().revision;
+        await command('#harmonicTranspose');
+        assert.equal(head().revision,revision+1,byId('transferStatus').textContent);
+      }
+      assert.ok(editors.children.length<=2);
+    }
+    assert.equal(JSON.stringify(head().music.extensions),untouched);
+    assert.equal(new Set(head().music.noteEvents.map(e=>e.id)).size,6);
+    const musical=id=>JSON.stringify(progressions.read(id).music);
+    const mainId=head().id, mainMusic=musical(mainId);
+    for(const [app,other] of [['tonnetz','cube'],['cube','tonnetz']]) {
+      await click(app);
+      const expected=w.Harmonia.harmony.projection(head()).performance;
+      await command('#sharedPlay');
+      await click(other);
+      const actual=playback.at(-1);
+      assert.equal(JSON.stringify(actual.events),JSON.stringify(expected));
+    }
+    await click('cube');
+    w.prompt=()=> 'Alternative';
+    await click('emptyHarmony');
+    assert.equal(head().title,'Alternative');
+    assert.equal(head().music.chords.length,0);
+    await command('#btnAddCurrent');
+    const alternative=head().id;
+    await click('tonnetz');
+    assert.equal(head().id,alternative);
+    assert.equal(head().music.chords.length,1);
+    byId('progressions').value=mainId;
+    byId('progressions').dispatchEvent(new w.Event('change'));
+    await settle();
+    assert.equal(head().id,mainId);
+    assert.equal(musical(mainId),mainMusic);
+    assert.deepEqual(errors,[]);
+}));

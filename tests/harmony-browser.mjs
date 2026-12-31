@@ -10,7 +10,7 @@ try {
   page.setDefaultTimeout(20000);
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto('http://127.0.0.1:8732/?workspace');
+  await page.goto('http://127.0.0.1:8732/?workspace&independent');
   const visible=()=>page.frameLocator('#editors iframe:not([hidden])');
   await visible().locator('#btnAddCurrent').click();
   const cubeNotes=await visible().locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').noteEvents);
