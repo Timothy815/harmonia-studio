@@ -1,0 +1,102 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import '../site/shared/exchange/session.js';
+import '../site/shell/harmony-sync.js';
+
+const store=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v))}};
+const chord=(start,midi)=>({id:'c'+Math.random(),startTick:start,durationTicks:960,symbol:'C',resolvedMidiNotes:midi});
+const note=(start,midi)=>({id:'n'+Math.random(),midi,startTick:start,durationTicks:960,velocity:90,trackId:'t',channel:0});
+const mse=(roots=[60],meta={})=>({metadata:{title:'x',...meta},sections:[{id:'s'+Math.random(),name:'A',startTick:0,durationTicks:3840}],
+  chords:roots.map((r,i)=>chord(i*960,[r,r+4,r+7])),noteEvents:roots.map((r,i)=>note(i*960,r))});
+// A fake editor: export and snapshot return its current document; importHarmony records and adopts text.
+function editor(doc) {
+  const imports=[];
+  const call=async(op,payload)=>{
+    if(op==='export') return structuredClone(doc);
+    if(op==='snapshot') return {native:true,doc:structuredClone(doc)};
+    if(op==='importHarmony') { imports.push(JSON.parse(payload.text)); return {}; }
+    throw Error(op);
+  };
+  return {call,imports,set:d=>{doc=d}};
+}
+const create=(storage=store())=>Harmonia.harmonySync.create({storage});
+
+test('leave publishes only on musical change',async()=>{
+  const sync=create(), cube=editor(mse([60]));
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:1});
+  cube.set(mse([60],{title:'renamed'}));
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:false,revision:1});
+  cube.set(mse([62]));
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:2});
+});
+
+test('leave with empty export at revision 0 publishes nothing',async()=>{
+  const sync=create(), cube=editor({...mse(),chords:[],noteEvents:[]});
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:false,revision:0});
+  assert.equal(sync.head(),null);
+});
+
+test('enter loads mse into the other app',async()=>{
+  const sync=create(), cube=editor(mse([60,65])), tonnetz=editor(mse());
+  await sync.leave('cube',cube.call);
+  assert.deepEqual(await sync.enter('tonnetz',tonnetz.call),{loaded:'mse',revision:1});
+  assert.equal(tonnetz.imports[0].chords.length,2);
+  assert.equal(sync.seen('tonnetz'),1);
+});
+
+test('enter skips an app that saw the head',async()=>{
+  const sync=create(), cube=editor(mse([60]));
+  await sync.leave('cube',cube.call);
+  assert.deepEqual(await sync.enter('cube',cube.call),{loaded:'none',revision:1});
+  assert.equal(cube.imports.length,0);
+});
+
+test('enter loads native when the head came from that app',async()=>{
+  const storage=store(), sync=create(storage), cube=editor(mse([60])), tonnetz=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tonnetz',tonnetz.call);
+  tonnetz.set(tonnetz.imports[0]);
+  assert.equal((await sync.leave('tonnetz',tonnetz.call)).published,false);
+  const fresh=editor(mse()), reloaded=create(storage);
+  assert.deepEqual(await reloaded.enter('cube',fresh.call),{loaded:'native',revision:1});
+  assert.equal(fresh.imports[0].native,true);
+});
+
+test('history keeps 20 revisions and restore republishes one',async()=>{
+  const sync=create(), cube=editor(mse()), tonnetz=editor(mse());
+  for(let i=0;i<25;i++) { cube.set(mse([40+i])); await sync.leave('cube',cube.call); }
+  const history=sync.history();
+  assert.equal(history.length,20);
+  assert.deepEqual(history.map(h=>h.revision).slice(0,2),[25,24]);
+  assert.equal(history.at(-1).revision,6);
+  assert.ok(history.every(h=>h.origin==='cube' && typeof h.at==='string'));
+  assert.deepEqual(await sync.restore(10,'tonnetz',tonnetz.call),{loaded:'mse',revision:26});
+  assert.equal(tonnetz.imports[0].chords[0].resolvedMidiNotes[0],49);
+  assert.equal(sync.head().origin,'cube');
+  const fresh=editor(mse());
+  assert.equal((await sync.enter('cube',fresh.call)).loaded,'native');
+  await assert.rejects(sync.restore(1,'cube',cube.call),/Unknown revision 1/);
+});
+
+test('state survives a new instance on the same storage',async()=>{
+  const storage=store(), sync=create(storage), cube=editor(mse([60]));
+  await sync.leave('cube',cube.call);
+  cube.set(mse([62]));
+  await sync.leave('cube',cube.call);
+  const again=create(storage);
+  assert.equal(again.head().revision,2);
+  assert.equal(again.head().digest,sync.head().digest);
+  assert.deepEqual(again.history().map(h=>h.revision),[2,1]);
+  assert.equal(again.seen('cube'),undefined);
+});
+
+test('digest ignores ids, titles and order of equal-time events',()=>{
+  const {digest}=create(), a=mse([60,64]), b=structuredClone(a);
+  b.metadata.title='other';
+  b.chords.reverse();
+  b.noteEvents.reverse();
+  for(const x of [...b.chords,...b.noteEvents,...b.sections]) x.id='changed';
+  assert.equal(digest(a),digest(b));
+  b.noteEvents[0].velocity=10;
+  assert.notEqual(digest(a),digest(b));
+});

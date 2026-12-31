@@ -1,0 +1,57 @@
+// Move the progression between editors on switch, through their own importers (docs/NATIVE_SYNC.md).
+(() => {
+  const LIMIT=20;
+  const order=(a,b)=>{for(let i=0;i<a.length;i++) if(a[i]!==b[i]) return a[i]<b[i]?-1:1; return 0;};
+  const sorted=rows=>rows.map(r=>r.map(v=>v??'')).sort(order);
+  function digest(mse) {
+    const sections=(mse?.sections||[]).map(s=>[s.name,s.startTick,s.durationTicks]);
+    const chords=sorted((mse?.chords||[]).map(c=>[c.startTick,(c.resolvedMidiNotes||[])[0]??-1,c.durationTicks,c.symbol,(c.resolvedMidiNotes||[]).join()]));
+    const notes=sorted((mse?.noteEvents||[]).map(n=>[n.startTick,n.midi,n.durationTicks,n.velocity,n.trackId,n.channel]));
+    return JSON.stringify([sections,chords,notes]);
+  }
+  function create({storage,key='harmonia.harmony.head'}) {
+    let entries=[];
+    try { entries=JSON.parse(storage?.getItem(key)||'{}').entries||[]; } catch {}
+    const seenBy={};
+    const head=()=>entries[0]||null;
+    function save() {
+      // Fall back to the head alone when storage is full.
+      for(const list of [entries,entries.slice(0,1)]) try { storage?.setItem(key,JSON.stringify({entries:list})); return; } catch {}
+    }
+    function publish(entry) {
+      entries=[{...entry,revision:(head()?.revision||0)+1,at:new Date().toISOString()},...entries].slice(0,LIMIT);
+      for(const app in entries[0].natives) entries[0].natives[app].revision=entries[0].revision;
+      save();
+      return entries[0].revision;
+    }
+    async function leave(app,call) {
+      const mse=await call('export'), snapshot=await call('snapshot'), value=digest(mse), current=head();
+      const empty=!mse?.chords?.length && !mse?.noteEvents?.length;
+      if(current ? current.digest===value : empty) {
+        if(current) { current.natives[app]={revision:current.revision,snapshot}; save(); seenBy[app]=current.revision; }
+        return {published:false,revision:current?.revision||0};
+      }
+      const revision=publish({origin:app,mse,digest:value,natives:{[app]:{snapshot}}});
+      seenBy[app]=revision;
+      return {published:true,revision};
+    }
+    async function enter(app,call) {
+      const current=head();
+      if(!current || seenBy[app]===current.revision) return {loaded:'none',revision:current?.revision||0};
+      const native=current.natives[app]?.revision===current.revision;
+      await call('importHarmony',{text:JSON.stringify(native?current.natives[app].snapshot:current.mse)});
+      seenBy[app]=current.revision;
+      save();
+      return {loaded:native?'native':'mse',revision:current.revision};
+    }
+    async function restore(revision,app,call) {
+      const entry=entries.find(e=>e.revision===revision);
+      if(!entry) throw Error('Unknown revision '+revision);
+      publish(structuredClone({origin:entry.origin,mse:entry.mse,digest:entry.digest,natives:entry.natives}));
+      return enter(app,call);
+    }
+    return {digest,leave,enter,restore,head,seen:app=>seenBy[app],
+      history:()=>entries.map(({revision,origin,at})=>({revision,origin,at}))};
+  }
+  Harmonia.harmonySync={create};
+})();
