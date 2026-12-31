@@ -190,3 +190,25 @@ test('a run of pattern edits replaces its own head and keeps earlier revisions',
   await sync.leave('cube',cube.call);
   assert.equal(sync.history().length,6);
 });
+
+test('a replaced pattern-only head keeps the other editor native snapshot',async()=>{
+  let ext={v:1,chords:[{startTick:0,pattern:{id:'p0'}}]};
+  const sync=Harmonia.harmonySync.create({storage:store(),decorate:m=>withPatterns(m,ext)});
+  const cube=editor(mse([60])), tonnetz=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tonnetz',tonnetz.call);
+  await sync.leave('tonnetz',tonnetz.call);
+  assert.ok(sync.head().natives.tonnetz);
+  ext={v:1,chords:[{startTick:0,pattern:{id:'p1'}}]};
+  await sync.leave('cube',cube.call);
+  await sync.enter('tonnetz',tonnetz.call);
+  await sync.leave('tonnetz',tonnetz.call);
+  assert.ok(sync.head().natives.tonnetz);
+  ext={v:1,chords:[{startTick:0,pattern:{id:'p2'}}]};
+  const before=sync.head().revision;
+  await sync.leave('cube',cube.call);
+  const head=sync.head();
+  assert.equal(head.revision,before+1);
+  assert.ok(head.natives.cube && head.natives.tonnetz);
+  assert.equal(head.natives.tonnetz.revision,head.revision);
+});

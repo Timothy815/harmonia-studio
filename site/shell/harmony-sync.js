@@ -43,8 +43,10 @@
       }
       const music=d=>JSON.stringify(JSON.parse(d).slice(0,3));
       const patternOnly=!!current && music(current.digest)===music(value);
-      const revision=publish({origin:app,mse,digest:value,natives:{[app]:{snapshot}},...(patternOnly?{patternOnly}:{})},
-        patternOnly && current.origin===app && !!current.patternOnly);
+      const replace=patternOnly && current.origin===app && !!current.patternOnly;
+      // A replaced head keeps the other editors' native snapshots; its music is unchanged.
+      const natives={...(replace?current.natives:null),[app]:{snapshot}};
+      const revision=publish({origin:app,mse,digest:value,natives,...(patternOnly?{patternOnly}:{})},replace);
       seenBy[app]=revision;
       return {published:true,revision};
     }
