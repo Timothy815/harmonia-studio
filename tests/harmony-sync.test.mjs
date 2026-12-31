@@ -136,3 +136,31 @@ test('sync carries the progression, not notes rendered from its chords',async()=
   doc.noteEvents[0].velocity=10;
   assert.equal((await sync.leave('cube',cube.call)).published,false,'a groove change alone is not a new progression');
 });
+
+const withPatterns=(m,patterns)=>({...m,extensions:{harmonia:{patterns}}});
+
+test('digest changes when only a pattern or lock changes',()=>{
+  const base=mse([60]);
+  const a=create().digest(withPatterns(base,{v:1,chords:[{startTick:0,pattern:{id:'x'},locked:false}]}));
+  const b=create().digest(withPatterns(base,{v:1,chords:[{startTick:0,pattern:{id:'y'},locked:false}]}));
+  const c=create().digest(withPatterns(base,{v:1,chords:[{startTick:0,pattern:{id:'x'},locked:true}]}));
+  assert.notEqual(a,b);
+  assert.notEqual(a,c);
+  assert.notEqual(a,create().digest(base));
+});
+
+test('progression keeps extensions.harmonia',()=>{
+  const m=withPatterns(mse([60]),{v:1});
+  assert.deepEqual(Harmonia.harmonySync.progression(m).extensions.harmonia,{patterns:{v:1}});
+});
+
+test('leave publishes a pattern-only change',async()=>{
+  let ext={v:1,chords:[{startTick:0,pattern:{id:'x'}}]};
+  const sync=Harmonia.harmonySync.create({storage:store(),decorate:m=>withPatterns(m,ext)});
+  const cube=editor(mse([60]));
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:1});
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:false,revision:1});
+  ext={v:1,chords:[{startTick:0,pattern:{id:'y'}}]};
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:2});
+  assert.equal(sync.head().mse.extensions.harmonia.patterns.chords[0].pattern.id,'y');
+});

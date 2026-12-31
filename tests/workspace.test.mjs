@@ -262,3 +262,40 @@ test('overlapping switch requests run in order',()=>workspace('',async({w,frames
   assert.equal(w.Harmonia.sync.head().revision,1);
   assert.deepEqual(errors,[]);
 }));
+
+test('saved harmony file restores patterns, locks and library',async()=>{
+  let saved, id, pattern;
+  await workspace('',async({w,frames,click,byId,errors})=>{
+    const cube=await frames[0];
+    cube.click('#btnAddCurrent');
+    await click('tonnetz');
+    const store=w.Harmonia.patternStore;
+    const chords=w.Harmonia.sync.head().mse.chords;
+    store.reconcile(chords.map(c=>({id:c.id,startTick:c.startTick})));
+    id=chords[0].id;
+    store.setPattern(id,w.Harmonia.patterns.preset('h-waltz'));
+    store.toggleLock(id);
+    pattern=JSON.parse(JSON.stringify(store.entry(id).pattern));
+    w.Blob=class{constructor(parts){saved=parts.join('')}};
+    w.URL.createObjectURL=()=>'blob:x';
+    w.URL.revokeObjectURL=()=>{};
+    await click('saveHarmony');
+    assert.deepEqual(errors,[]);
+  });
+  const file=JSON.parse(saved);
+  assert.equal(file.head.mse.extensions.harmonia.patterns.chords[0].locked,true);
+  await workspace('',async({w,frames,click,byId,errors})=>{
+    await frames[0];
+    const input=byId('harmonyFile');
+    Object.defineProperty(input,'files',{value:[new File([saved],'x.harmony.json')],configurable:true});
+    input.dispatchEvent(new w.Event('change'));
+    await new Promise(r=>setImmediate(r));
+    for(let i=0;i<100&&byId('workspace').classList.contains('busy');i++) await new Promise(r=>setImmediate(r));
+    const head=w.Harmonia.sync.head();
+    const cid=head.mse.chords[0].id;
+    const entry=w.Harmonia.patternStore.entry(cid);
+    assert.equal(entry.locked,true);
+    assert.deepEqual(JSON.parse(JSON.stringify(entry.pattern)),pattern);
+    assert.deepEqual(errors,[]);
+  });
+});

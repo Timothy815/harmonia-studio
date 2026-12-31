@@ -29,7 +29,10 @@
   const project=Harmonia.project=Harmonia.createProject();
   let storage;
   try {storage=sessionStorage} catch {}
-  const sync=Harmonia.sync=Harmonia.harmonySync.create({storage});
+  const patternStore=Harmonia.patternStore=Harmonia.patternState.create({});
+  const chordsFrom=mse=>(mse?.chords||[]).map(c=>({id:c.id,startTick:c.startTick,asPlayed:!!c.asPlayed}));
+  const decorate=mse=>({...mse,extensions:{...mse.extensions,harmonia:{...mse.extensions?.harmonia,patterns:patternStore.toMse(chordsFrom(mse))}}});
+  const sync=Harmonia.sync=Harmonia.harmonySync.create({storage,decorate});
   const icons={
     Compose:'M3 7h8M3 12h8M3 17h6M19 16V4l3 3M19 16a4 3 0 1 1-8 0 4 3 0 1 1 8 0',
     Harmony:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7 5l10 5',
@@ -383,6 +386,7 @@
       if(file.size>32*1024*1024) throw Error('Shared file exceeds 32 MiB');
       const data=JSON.parse(await file.text());
       if(data?.format!=='harmonia-harmony/1' || !data.head?.mse) throw Error('Not a Harmonia shared progression');
+      patternStore.fromMse(data.head.mse.extensions?.harmonia?.patterns,chordsFrom(data.head.mse));
       await sync.adopt(data.head.mse,c.app,c.call);
     });
   };
