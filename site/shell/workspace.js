@@ -29,10 +29,71 @@
   const project=Harmonia.project=Harmonia.createProject();
   let storage;
   try {storage=sessionStorage} catch {}
-  const patternStore=Harmonia.patternStore=Harmonia.patternState.create({});
+  let quiet=false, flushTimer;
+  // Pattern edits reach the editor, the head and the saved file; restores from the head do not echo back.
+  const patternStore=Harmonia.patternStore=Harmonia.patternState.create({onChange:()=>{
+    if(quiet) return;
+    clearTimeout(flushTimer);
+    flushTimer=setTimeout(flush,400);
+  }});
   const chordsFrom=mse=>(mse?.chords||[]).map(c=>({id:c.id,startTick:c.startTick,asPlayed:!!c.asPlayed}));
   const decorate=mse=>({...mse,extensions:{...mse.extensions,harmonia:{...mse.extensions?.harmonia,patterns:patternStore.toMse(chordsFrom(mse))}}});
   const sync=Harmonia.sync=Harmonia.harmonySync.create({storage,decorate});
+  async function push(channel,silent) {
+    const payload={byChord:patternStore.byChord(),swing:patternStore.swing};
+    const signature=JSON.stringify(payload);
+    if(channel.pushed===signature && silent) return;
+    channel.pushed=signature;
+    await channel.call('setPatterns',{...payload,silent});
+  }
+  // Re-key the store to the editor's chords (from the head's patterns when it just loaded one), then give it the patterns.
+  async function rekey(channel,ext) {
+    const list=await channel.call('chords');
+    quiet=true;
+    try {ext?patternStore.fromMse(ext,list):patternStore.reconcile(list)} finally {quiet=false}
+    await push(channel,true);
+    return list;
+  }
+  const restorer=channel=>head=>rekey(channel,head.mse?.extensions?.harmonia?.patterns);
+  async function flush() {
+    if(busy) {flushTimer=setTimeout(flush,200);return}
+    const channel=active;
+    if(!synced(channel)) return;
+    busy=true;
+    try {
+      await push(channel,false);
+      await sync.leave(channel.app,channel.call);
+    } catch(e) {status('Stopped · '+e.message)}
+    finally {
+      busy=false;
+      if(queuedEditor) {
+        const [editor,resume]=queuedEditor;
+        queuedEditor=null;
+        navigate(editor,resume);
+      }
+      update();
+    }
+  }
+  const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload)});
+  let stripKey='', stripSelected;
+  async function syncStrip() {
+    const channel=active;
+    $('patterns').hidden=!synced(channel);
+    if(!synced(channel)) {stripKey='';return}
+    if(busy || !channel.status) return;
+    const key=channel.instance+'|'+channel.status.revision;
+    if(key!==stripKey) {
+      stripKey=key;
+      try {
+        const list=await rekey(channel,null);
+        if(active!==channel) return;
+        strip.refresh(list);
+        stripSelected=undefined;
+      } catch(e) {stripKey='';return}
+    }
+    const selected=channel.status.selected;
+    if(selected && selected!==stripSelected) {stripSelected=selected;strip.select(selected)}
+  }
   const icons={
     Compose:'M3 7h8M3 12h8M3 17h6M19 16V4l3 3M19 16a4 3 0 1 1-8 0 4 3 0 1 1 8 0',
     Harmony:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7 5l10 5',
@@ -211,9 +272,11 @@
     });
     $('documents').selectedIndex=destinations.indexOf(destination);
     versions();
+    syncStrip();
   }
   async function run(action) {
     if(busy) return;
+    clearTimeout(flushTimer);
     busy=true;
     main.inert=true;
     $('editors').inert=true;
@@ -242,7 +305,10 @@
     }
     try {
       if(channel) {
-        if(synced(channel)) await sync.enter(channel.app,channel.call);
+        if(synced(channel)) {
+          const entered=await sync.enter(channel.app,channel.call,restorer(channel));
+          if(entered.loaded==='none') await rekey(channel,null);
+        }
         channel.status=await channel.call('activate');
       }
       project.select(id,channel?.documentId);
@@ -371,7 +437,7 @@
       await change(active);
     });
   }
-  $('versions').onchange=()=>revise(c=>sync.restore(Number($('versions').value),c.app,c.call));
+  $('versions').onchange=()=>revise(c=>sync.restore(Number($('versions').value),c.app,c.call,restorer(c)));
   $('saveHarmony').onclick=()=>run(async()=>{
     if(synced(active)) await sync.leave(active.app,active.call);
     if(!sync.head()) throw Error('No shared progression yet');
@@ -386,8 +452,7 @@
       if(file.size>32*1024*1024) throw Error('Shared file exceeds 32 MiB');
       const data=JSON.parse(await file.text());
       if(data?.format!=='harmonia-harmony/1' || !data.head?.mse) throw Error('Not a Harmonia shared progression');
-      patternStore.fromMse(data.head.mse.extensions?.harmonia?.patterns,chordsFrom(data.head.mse));
-      await sync.adopt(data.head.mse,c.app,c.call);
+      await sync.adopt(data.head.mse,c.app,c.call,restorer(c));
     });
   };
   $('resume').onclick=$('back').onclick=()=>navigate('cube');

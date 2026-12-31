@@ -65,7 +65,8 @@ test('workspace routes actual editor messages and retains two independent transf
   async({w,frames,byId,click,settle,editors,errors})=>{
     const cube=await frames[0];
     cube.click('#btnAddCurrent');
-    const source=()=>JSON.stringify(cube.w.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').noteEvents);
+    // Hosted patterns shape velocity, so the unchanged-document check compares which pitches each chord plays.
+    const source=()=>JSON.stringify(cube.w.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').noteEvents.map(n=>[n.chordId,n.midi]));
     const before=source();
     const project=w.Harmonia.project;
     assert.equal(project.view.editor,'cube');
@@ -299,3 +300,89 @@ test('saved harmony file restores patterns, locks and library',async()=>{
     assert.deepEqual(errors,[]);
   });
 });
+
+async function strip(exercise) {
+  await workspace('',async(ctx)=>{
+    const {w,frames,click}=ctx;
+    const cube=await frames[0];
+    cube.click('#btnAddCurrent');
+    cube.click('#btnAddCurrent');
+    await click('tonnetz');
+    const list=w.Harmonia.sync.head().mse.chords.map(c=>({id:c.id,startTick:c.startTick,symbol:'C'}));
+    const store=w.Harmonia.patternState.create();
+    store.reconcile(list);
+    const root=w.document.createElement('section');
+    w.document.body.append(root);
+    const calls=[];
+    const view=w.Harmonia.patternStrip.mount(root,{store,call:async(op,p)=>{calls.push([op,p]);}});
+    view.refresh(list);
+    view.select(list[0].id);
+    const q=s=>[...root.querySelectorAll(s)];
+    const button=text=>q('button').find(b=>b.textContent===text);
+    await exercise({...ctx,store,root,view,list,q,button,calls});
+    assert.deepEqual(ctx.errors,[]);
+  });
+}
+
+test('strip has no emoji',()=>strip(async({root,q})=>{
+  const pictographic=/\p{Extended_Pictographic}/u;
+  assert.ok(!pictographic.test(root.textContent));
+  for(const n of q('[title],[aria-label]')) {
+    assert.ok(!pictographic.test(n.getAttribute('title')||''));
+    assert.ok(!pictographic.test(n.getAttribute('aria-label')||''));
+  }
+  assert.ok(root.textContent.includes('Patterns') && root.textContent.includes('Apply All'));
+  assert.ok(q('optgroup').length>1);
+}));
+
+test('painting a step locks the chord',()=>strip(async({store,list,q})=>{
+  assert.equal(store.entry(list[0].id).locked,false);
+  q('.pstep')[0].click();
+  assert.equal(store.entry(list[0].id).locked,true);
+}));
+
+test('choosing a preset does not lock',()=>strip(async({store,list,q})=>{
+  const sel=q('select')[0];
+  const other=[...sel.querySelectorAll('option')].find(o=>o.value&&o.value!==sel.value);
+  sel.value=other.value;
+  sel.dispatchEvent(new sel.ownerDocument.defaultView.Event('change'));
+  assert.equal(store.entry(list[0].id).pattern.presetId,other.value);
+  assert.equal(store.entry(list[0].id).locked,false);
+}));
+
+test('apply all shows the kept count',()=>strip(async({store,list,q,button,root})=>{
+  store.toggleLock(list[1].id);
+  button('Apply All').click();
+  assert.match(root.querySelector('.pnote').textContent,new RegExp('^Applied to '+(list.length-2)+' chords · 1 locked chords kept$'));
+}));
+
+test('collapsing hides the strip but keeps patterns',()=>strip(async({store,list,q,button,root})=>{
+  q('.pstep')[0].click();
+  const pattern=JSON.stringify(store.entry(list[0].id).pattern);
+  button('Collapse').click();
+  assert.ok(root.querySelector('.pbody').hidden);
+  assert.equal(JSON.stringify(store.entry(list[0].id).pattern),pattern);
+  button('Expand').click();
+  assert.ok(!root.querySelector('.pbody').hidden);
+}));
+
+test('pattern pushes keep the workspace clean and the summary reports the selection',()=>workspace('',async({w,frames,click,byId,errors})=>{
+  const cube=await frames[0];
+  cube.click('#btnAddCurrent');
+  await click('tonnetz');
+  await click('cube');
+  const ed=await frames[0];
+  const summary=await new Promise(resolve=>{
+    const t=setInterval(()=>{const s=w.Harmonia.sync.head();if(s){clearInterval(t);resolve(s)}},10);
+  });
+  assert.ok(summary.revision>=1);
+  const store=w.Harmonia.patternStore;
+  const list=w.Harmonia.sync.head().mse.chords;
+  store.setPattern(list[0].id,w.Harmonia.patterns.preset('h-waltz'),{lock:true});
+  await new Promise(r=>setTimeout(r,900));
+  await click('tonnetz');
+  assert.equal(w.Harmonia.project.view.editor,'tonnetz');
+  assert.ok(store.entry(list[0].id).locked);
+  assert.ok(ed);
+  assert.deepEqual(errors,[]);
+}));

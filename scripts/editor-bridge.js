@@ -42,7 +42,7 @@
     const envelope={protocol:'harmonia/1',app:editor.id,instance};
     const send=body=>parent.postMessage({...envelope,...body},origin);
     let revision=0, pending=null, accepted=false, dirty=false;
-    const summary=()=>({title:editor.title()||'Untitled',playing:!!editor.playing(),revision,dirty});
+    const summary=()=>({title:editor.title()||'Untitled',playing:!!editor.playing(),revision,dirty,selected:editor.selected?editor.selected():null});
     let previous='';
     function notify() {
       const value=summary(), next=JSON.stringify(value);
@@ -76,15 +76,17 @@
       panic() {hostAudio.stop();return summary()},
       // Replace the progression through the editor's own importer (docs/NATIVE_SYNC.md).
       chords:()=>editor.chords(),
-      setPatterns({byChord,swing}) {
+      setPatterns({byChord,swing,silent}) {
         const plain=v=>v && typeof v==='object' && !Array.isArray(v);
+        if (silent!==undefined && typeof silent!=='boolean') throw Error('Invalid patterns');
         if (!plain(byChord) || !Number.isFinite(swing) || swing<0 || swing>100 ||
             !Object.entries(byChord).every(([k,v])=>k && plain(v) && Array.isArray(v.steps)))
           throw Error('Invalid patterns');
         hostPatterns.byChord=JSON.parse(JSON.stringify(byChord));
         hostPatterns.swing=swing;
         hostPatterns.enabled=true;
-        changed();
+        // A silent push restores stored patterns after a load; it is not an edit.
+        if (!silent) changed();
         return summary();
       },
       auditionChord({id}) {
@@ -132,7 +134,7 @@
       try {
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
-            Object.keys(payload).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id'}[m.op]||''))
+            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});

@@ -51,8 +51,8 @@ export async function measure(page) {
     }
     const frame=document.querySelector('#editors iframe:not([hidden])');
     if(frame) {
-      const box=rect(frame);
-      if(box.top!==bar.bottom || box.bottom!==innerHeight || box.width!==innerWidth) errors.push('canvas');
+      const box=rect(frame), strip=document.getElementById('patterns');
+      if(box.top!==bar.bottom || box.bottom!==(strip&&!strip.hidden?rect(strip).top:innerHeight) || box.width!==innerWidth) errors.push('canvas');
     }
     return {width:innerWidth,height:bar.height,errors,ids:controls.map(el=>el.id)};
   });

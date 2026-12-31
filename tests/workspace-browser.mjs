@@ -100,6 +100,19 @@ try {
   await tonnetz.locator('.prog-pill').first().waitFor();
   // The Tonnetz tab opens the synced editor; the accepted copy stays independent.
   assert.equal((await exported()).noteEvents[0].midi,notes[0].midi);
+  // setPatterns during playback does not throw.
+  await page.click('#cube');
+  await page.locator('#patterns .pstep').first().waitFor();
+  const consoleErrors=[];
+  page.on('console',m=>{if(m.type()==='error') consoleErrors.push(m.text())});
+  await cube.locator('#btnPlaySong').click();
+  await page.locator('#patterns .pstep').first().click();
+  await page.waitForTimeout(500);
+  await page.locator('#patterns .pstep').nth(2).click();
+  await page.waitForTimeout(500);
+  assert.deepEqual(consoleErrors,[]);
+  await page.click('#panic');
+  assert.ok(await page.locator('#patterns').isVisible());
   assert.deepEqual(errors,[]);
   console.log('Chromium transfer, edit, download and return passed');
   await warmCache(browser);

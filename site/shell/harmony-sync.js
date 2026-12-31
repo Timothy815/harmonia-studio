@@ -44,26 +44,28 @@
       seenBy[app]=revision;
       return {published:true,revision};
     }
-    async function enter(app,call) {
+    // after(head) runs once the editor has loaded the head, before its rendering is digested.
+    async function enter(app,call,after) {
       const current=head();
       if(!current || seenBy[app]===current.revision) return {loaded:'none',revision:current?.revision||0};
       const native=current.natives[app]?.revision===current.revision;
       await call('importHarmony',{text:JSON.stringify(native?current.natives[app].snapshot:progression(current.mse))});
+      await after?.(current);
       current.loaded={...current.loaded,[app]:digest(decorate(progression(await call('export'))))};
       seenBy[app]=current.revision;
       save();
       return {loaded:native?'native':'mse',revision:current.revision};
     }
-    async function restore(revision,app,call) {
+    async function restore(revision,app,call,after) {
       const entry=entries.find(e=>e.revision===revision);
       if(!entry) throw Error('Unknown revision '+revision);
       publish(structuredClone({origin:entry.origin,mse:entry.mse,digest:entry.digest,natives:entry.natives}));
-      return enter(app,call);
+      return enter(app,call,after);
     }
     // A progression from a shared file becomes the next revision.
-    async function adopt(mse,app,call) {
+    async function adopt(mse,app,call,after) {
       publish({origin:'file',mse,digest:digest(mse),natives:{}});
-      return enter(app,call);
+      return enter(app,call,after);
     }
     return {digest,leave,enter,restore,adopt,head,seen:app=>seenBy[app],
       history:()=>entries.map(({revision,origin,at})=>({revision,origin,at}))};

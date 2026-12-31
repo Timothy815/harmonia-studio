@@ -83,6 +83,7 @@
       if (!result.ok) throw Error('tonnetz declined import');
       setTransposeMode('literal');
     },
+    selected:()=>(state.progression||[])[state.selectedStepIdx]?.id??null,
     chords() {
       const out=[], ppq=TonnetzFileExchange.PPQ;
       let prev=null, cursor=0;
@@ -95,7 +96,8 @@
         const sorted=[...notes].sort((a,b)=>a-b);
         if (!sorted.length) continue;
         out.push({id:ensureStepId(step),startTick:start,durationTicks:dur,midi:[...new Set(sorted)],
-          asPlayed:ownedNotes(step).length>0,style:state.groove});
+          asPlayed:ownedNotes(step).length>0,style:state.groove,
+          symbol:String((typeof formatStepSymbol==='function'?formatStepSymbol(step):step.symbol)||'')});
       }
       return out;
     },

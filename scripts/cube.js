@@ -17,6 +17,7 @@
     performance:()=>buildMusicStudioExchange('performance'),
     stop:()=>{stopPlayback(); AudioEngine.silence()},
     arm:()=>AudioEngine.unmute(),
+    selected:()=>(state.sections[state.activeSection]||[])[state.selectedStepIndex]?.id??null,
     chords() {
       const out=[];
       let prev=null;
@@ -29,7 +30,7 @@
         out.push({id:step.id,
           startTick:Number.isFinite(step.startTick)?step.startTick:0,
           durationTicks:Math.max(1,Number.isFinite(step.durationTicks)&&step.durationTicks>0?Math.round(step.durationTicks):Math.round((Number(step.beats)||2)*PPQ)),
-          midi:[...resolved.midi],asPlayed:!!step.preserveImportedEvents,style:state.arpMode});
+          midi:[...resolved.midi],asPlayed:!!step.preserveImportedEvents,style:state.arpMode,symbol:String(step.symbol||'')});
       }
       return out;
     },
