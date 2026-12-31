@@ -58,6 +58,16 @@
       after[i].resolvedMidiNotes=[...pitches];
     });
   }
+  // The workspace's per-chord patterns replace the editor's own groove select.
+  document.head.appendChild(Object.assign(document.createElement('style'),{textContent:'#grooveSelect,label[for="grooveSelect"]{display:none !important}'}));
+  function hostGrooveEvents(step, notes, bassMidi, beats) {
+    const pattern=step && hostPatterns?.enabled && hostPatterns.byChord[step.id];
+    if (!pattern || ownedNotes(step).length>0) return buildGrooveEvents(notes, bassMidi, beats, state.groove);
+    const sorted=[...new Set(notes)].sort((a,b)=>a-b);
+    const full=bassMidi!==null && !sorted.includes(bassMidi)?[bassMidi,...sorted]:sorted;
+    return Harmonia.patterns.renderChord({startTick:0,durationTicks:Math.round(beats*960),midi:full},pattern,hostPatterns.swing)
+      .map(e=>({offsetBeats:e.startTick/960,durBeats:e.durationTicks/960,notes:[e.midi],vel:e.velocity}));
+  }
   let requestedTone=false;
   const editor = {
     id:'tonnetz', version:'3.0.1',
@@ -97,7 +107,7 @@
         const idx=arr.indexOf(step);
         const notes=resolveStepSoundingMidi(step,idx>0?resolveStepSoundingMidi(arr[idx-1],null):null);
         const pc=(step.bassPc!==null && step.bassPc!==undefined)?step.bassPc:state.pedalBassPc;
-        playGrooveForStep(notes,pcToBassMidi(pc),step.beats||2);
+        playGrooveForStep(notes,pcToBassMidi(pc),step.beats||2,step);
         return;
       }
       throw Error('Unknown chord');

@@ -95,6 +95,20 @@ export function runtime(app) {
     replace('Math.round(Number(midi) || 60)));\n    const vel =','Math.round(midi ?? 60)));\n    const vel =');
     // Track native destinations, including metronome and percussion.
     html=html.replace(/\.connect\((nativeCtx|clickCtx|ctx)\.destination\)/g,'.connect(hostAudio.output($1))');
+    // Hosted chord patterns replace the groove: playback, audition and MIDI export render the same events.
+    const grooveCall='playGrooveForStep(state.activeNotes, pcToBassMidi(effBassPc), beats);';
+    if (html.split(grooveCall).length!==3) throw Error('Expected two groove calls');
+    html=html.replaceAll(grooveCall,'playGrooveForStep(state.activeNotes, pcToBassMidi(effBassPc), beats, step);');
+    replace('function playGrooveForStep(chordNotes, bassMidi, beats) {','function playGrooveForStep(chordNotes, bassMidi, beats, step) {');
+    replace('const events = buildGrooveEvents(chordNotes, bassMidi, beats, state.groove);','const events = hostGrooveEvents(step, chordNotes, bassMidi, beats);');
+    replace('const trigger = () => playMidiNotes(ev.notes, durSec, false);','const trigger = () => playMidiNotes(ev.notes, durSec, false, ev.vel);');
+    replace('function playMidiNotes(midiArray, durationSec = null, includePedal = true) {','function playMidiNotes(midiArray, durationSec = null, includePedal = true, vel = null) {');
+    replace('inst.triggerAttackRelease(midiToTone(m), dur, now + i * 0.06, 0.8);','inst.triggerAttackRelease(midiToTone(m), dur, now + i * 0.06, vel ? vel / 127 : 0.8);');
+    replace('inst.triggerAttackRelease(sorted.map(midiToTone), dur, now, 0.78);','inst.triggerAttackRelease(sorted.map(midiToTone), dur, now, vel ? vel / 127 : 0.78);');
+    replace('if (!inst) { playNativeFallback(sorted, dur); return; }','if (!inst) { playNativeFallback(sorted, dur, vel); return; }');
+    replace('function playNativeFallback(midiArray, dur) {','function playNativeFallback(midiArray, dur, vel = null) {');
+    replace('gain.gain.exponentialRampToValueAtTime(0.12, start + 0.02);','gain.gain.exponentialRampToValueAtTime(0.12 * (vel ? vel / 90 : 1), start + 0.02);');
+    replace('const grooveEvents = buildGrooveEvents(notes, bassMidi, beats, state.groove);','const grooveEvents = hostGrooveEvents(step, notes, bassMidi, beats);');
     insert('step.beats = bVal === 1 ? 2 : (bVal === 2 ? 4 : 1);','        resizeOwnedNotes(step);');
     replace('    state.progression.splice(idx, 1);','    removeOwnedNotes([state.progression[idx]]);\n    state.progression.splice(idx, 1);');
     insert('pushHistory(`Clear ${SECTION_NAMES[state.activeSection]}`);','    removeOwnedNotes(state.progression);');

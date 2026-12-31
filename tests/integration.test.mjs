@@ -266,6 +266,39 @@ test('IT30 patterned chords keep pedal bass and melody',async()=>{
   assert.deepEqual(ev(chords[0].id).filter(e=>e.role==='performance').map(e=>[e.startTick,e.durationTicks,e.midi,e.velocity]).sort((a,b)=>a[0]-b[0]||a[2]-b[2]),want);
   assert.ok(live(h).noteEvents.some(n=>n.chordId===chords[0].id&&n.trackId==='trk_bass'),'bass in export');
 });
+test('IT31 tonnetz audition and MIDI export render chord patterns',async()=>{
+  const bare=JSON.parse(JSON.stringify(ref));
+  bare.noteEvents=[];
+  for(const c of bare.chords) for(const k of Object.keys(c)) if(/noteEventIds/i.test(k)) c[k]=[];
+  const h=await open();
+  h.call('importHarmony',{text:JSON.stringify(bare)});
+  h.call('activate');
+  const P=h.w.Harmonia.patterns, chords=h.call('chords');
+  assert.equal(chords[0].asPlayed,false);
+  h.call('setPatterns',{byChord:{[chords[0].id]:P.preset('travis')},swing:30});
+  const want=JSON.parse(JSON.stringify(P.renderChord(chords[0],P.preset('travis'),30).map(e=>[e.startTick/960,e.midi,e.velocity])));
+  const heard=[];
+  h.w.__TONNETZ_AUDITION_CAPTURE__=(sorted,info)=>heard.push([sorted,info]);
+  h.w.dispatchEvent(new h.w.Event('click'));
+  h.call('auditionChord',{id:chords[0].id});
+  await new Promise(r=>setTimeout(r,2500));
+  assert.ok(heard.length>=want.length,'audition played the rendered events '+heard.length+'/'+want.length+' '+JSON.stringify([heard,want,chords[0].durationTicks]));
+  assert.deepEqual(JSON.parse(JSON.stringify(heard.map(x=>x[0]))),want.map(w=>[w[1]]));
+  // MIDI export: capture the blob.
+  let blob=null;
+  h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';};
+  h.w.HTMLAnchorElement.prototype.click=function(){};
+  h.click('#exportMidiBtn');
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  const ons=[]; let i=22, tick=0;
+  const vlq=()=>{let v=0,b;do{b=bytes[i++];v=v*128+(b&127);}while(b&128);return v;};
+  while(i<bytes.length){tick+=vlq();const st=bytes[i];if(st===0xFF){i+=3+bytes[i+2];continue;}
+    if(st===0xC0){i+=2;continue;}
+    if(st===0x90)ons.push([tick/480,bytes[i+1],bytes[i+2]]);
+    i+=3;}
+  const first=ons.filter(o=>o[0]<chords[0].durationTicks/960).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  assert.deepEqual(first,want.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]));
+});
 test('IT28 setPatterns rejects unknown payload keys',async()=>{
   const h=await open('cube');
   assert.throws(()=>h.call('setPatterns',{byChord:{},swing:0,extra:1}),/payload/);

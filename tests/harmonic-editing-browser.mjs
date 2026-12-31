@@ -40,7 +40,7 @@ try {
   assert.deepEqual(await head(),{revision:1,origin:'cube',chords});
   assert.equal(await frame().locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange().chords.length),chords);
   assert.equal(await page.evaluate(()=>Harmonia.sync.head().mse.noteEvents.length),0,'sync carries chords, not rendered notes');
-  await frame().locator('#grooveSelect').selectOption('arp');
+  assert.equal(await frame().locator('#grooveSelect').isVisible(),false,'patterns replace the groove select');
   await frame().locator('#instrumentSelect').selectOption('guitar');
   await play('#playSongBtn');
   assert.equal(await frame().locator('body').evaluate(()=>window.__TONNETZ_PLAYBACK_DEBUG__.mode),null,'tonnetz plays through its own groove');
