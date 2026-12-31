@@ -75,7 +75,7 @@ try {
   await page.click('#accept');
   await page.locator('#transferStatus').filter({hasText:/Committed and verified/}).waitFor();
   assert.equal(await measure(page),40);
-  const tonnetz=page.frameLocator('iframe[title="Tonnetz Composer Studio"]');
+  const tonnetz=page.frameLocator('iframe[title="Tonnetz Composer Studio"]:not([hidden])');
   const exported=()=>tonnetz.locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange());
   assert.equal((await exported()).noteEvents.length,notes.length);
   await tonnetz.locator('.prog-pill').first().click();
@@ -98,7 +98,8 @@ try {
   assert.deepEqual(await original(),notes);
   await page.click('#tonnetz');
   await tonnetz.locator('.prog-pill').first().waitFor();
-  assert.equal((await exported()).noteEvents[0].midi,notes[0].midi+12);
+  // The Tonnetz tab opens the synced editor; the accepted copy stays independent.
+  assert.equal((await exported()).noteEvents[0].midi,notes[0].midi);
   assert.deepEqual(errors,[]);
   console.log('Chromium transfer, edit, download and return passed');
   await warmCache(browser);

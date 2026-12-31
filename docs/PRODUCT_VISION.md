@@ -10,7 +10,7 @@ Start with the music. A project keeps its identity while the musician changes to
 | Sound | Signal Forge Modular | Instruments, effects and rendering through its own DSP |
 | Explore | Circle of Intervals | Independent listening and study |
 
-**Current boundary.** Only Cube Dance and Tonnetz run inside the [workspace](WORKSPACE_ARCHITECTURE.md). Switching resumes each live editor. Send creates an [independent](MUSICAL_RELATIONSHIPS.md) destination after review. Neither switching nor editing propagates music. Other entries identify planned integrations.
+**Current boundary.** Only Cube Dance and Tonnetz run inside the [workspace](WORKSPACE_ARCHITECTURE.md). Switching between them carries the shared progression through each editor's native importer ([native sync](NATIVE_SYNC.md)). Send creates an [independent](MUSICAL_RELATIONSHIPS.md) destination after review. Other entries identify planned integrations.
 
 ## Design for continuity
 

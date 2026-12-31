@@ -39,7 +39,7 @@ HARMONIA_JSDOM="$tools/node_modules/jsdom" node --test tests/*.test.mjs
 node tests/ui.mjs jsdom "$tools/node_modules/jsdom"
 shasum -a 256 -c SHA256SUMS
 node tests/workspace-browser.mjs "$tools/node_modules/playwright"
-node tests/harmony-browser.mjs "$tools/node_modules/playwright"
+node tests/harmonic-editing-browser.mjs "$tools/node_modules/playwright"
 ```
 
 Start the workspace launcher before the browser probes. The navigation probe waits for three matching animation frames before applying its layout assertions. Here the launcher generated the runtime copies, then loopback binding returned EPERM. Chromium failed Mach port registration before loading a page. Rendered layout, keyboard focus and audible output need independent review.

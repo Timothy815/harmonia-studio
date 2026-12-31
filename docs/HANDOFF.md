@@ -1,19 +1,29 @@
 # Harmonia Studio handoff
 
-Continue from branch `feature/phase-3e-harmonic-editing`. The latest application commit is `8027f335648f4d8120efbae3cfc098292ade1ea4`. The user is conserving weekly usage. Keep changes focused and reports short.
+Continue from branch `feature/phase-3e-harmonic-editing`. The user is conserving weekly usage. Keep changes focused and reports short. Push after each task. GitHub Pages deploys the branch for testing and outside audits.
 
 ## Current behavior
 
-- Cube Dance and Tonnetz edit one shared progression by default. Shared undo and redo follow the progression. Independent documents are available under File.
-- Both native graphs stay visible with an empty progression or an unsupported chord. Additional controls are inside the collapsed **Progression tools** disclosure.
-- Clicking a chord in either native progression strip selects it and auditions its saved notes. Revision and musical data should stay the same.
-- Shared progressions, identity and undo history recover on refresh in the same tab. **File → Shared progressions → Download shared** saves a portable backup before closing.
-- Both shared editors reuse the decoded Salamander bank across editor switches. Samples need internet access to their host. A synth preview is available while loading.
+- Cube Dance and the first Tonnetz editor keep their full native controls and share one progression. See [Native sync](NATIVE_SYNC.md).
+- Leaving an editor exports its progression and publishes a revision only when the music changed. Entering the other imports it through that editor's own importer. Re-rendering a loaded progression publishes nothing.
+- **File → Shared progression** lists 20 previous versions and downloads or loads a `.harmony.json` backup. The head survives a refresh in the same tab.
+- Send to Tonnetz still creates an independent, reviewed copy. Copies do not sync.
+- An edit syncs on switch. A refresh straight after an edit, before switching, loses that edit. The project title no longer survives a refresh.
 
 ## Run and verify
 
-Run `./Start\ Workspace.command` from the repository root and open http://127.0.0.1:8732/?workspace. After changes to runtime snippets, regenerate the editor copies with the launcher or `node scripts/runtime.mjs`. After editing shell assets or runtime sources, run `node scripts/version.mjs`.
+Run `./Start\ Workspace.command` from the repository root and open http://127.0.0.1:8732/?workspace. After changes to runtime snippets or shell assets, run `node scripts/runtime.mjs && node scripts/version.mjs`.
 
-The latest automated run passed 75 tests, including both 100-switch scenarios, recovery, shared sample reuse with simulated downloads, and progression-strip selection and audition. Eight standalone checksums matched. The user's screenshot confirmed the Cube Dance graph renders. The latest fixes still need a live browser check for selecting several chords in each strip, audible Salamander playback after switching, and same-tab refresh recovery. Chromium startup was blocked in the Codex environment.
+The jsdom suite runs with `node --test tests/*.test.mjs` (set `HARMONIA_JSDOM` to a jsdom package path). With the launcher running, the Chromium probes take a Playwright package path:
 
-See [Phase 3E](PHASE_3E.md) for commands, scope and the Playwright probe. See [Workspace architecture](WORKSPACE_ARCHITECTURE.md) and [Shared harmonic document](SHARED_HARMONIC_DOCUMENT.md) before changing the ownership model. Preserve `standalone/`, `SHA256SUMS` and the baseline tag. Keep fixes on the feature branch pending independent review.
+```sh
+node tests/harmonic-editing-browser.mjs "$PLAYWRIGHT"
+node tests/workspace-browser.mjs "$PLAYWRIGHT"
+node tests/navigation-browser.mjs "$PLAYWRIGHT"
+```
+
+On 2026-12-31 all three probes passed in Chromium. The sync probe builds chords in Cube Dance, shifts an octave in Tonnetz, checks both directions, confirms native Play schedules audio in each editor, and checks refresh recovery. Audible Salamander playback after switching still needs the user's listening check before the playback parity entries are marked.
+
+## Next
+
+Circle of Fifths joins Harmony, then sending to Notation and Tablature, then Euclidean Rhythm, Signal Forge and Circle of Intervals. Preserve `standalone/`, `SHA256SUMS` and the baseline tag.

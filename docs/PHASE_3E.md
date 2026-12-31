@@ -1,5 +1,7 @@
 # Phase 3E · Shared harmonic editing
 
+> **Superseded.** Shell-owned shared editing made the native controls inert and was removed. Cube Dance and Tonnetz now keep their full native controls and exchange the progression on each switch. See [Native sync](NATIVE_SYNC.md). This page records the earlier design.
+
 Launch **Start Workspace.command** and open [Harmonia Studio](http://127.0.0.1:8732/?workspace). Harmony opens an empty Main Progression. Choose the root and quality in the shared panel and use **Add chord** or the native Add button. Switch between Cube Dance and Tonnetz to continue editing that progression. The File menu holds named progressions, shared recovery files, native copies and the independent exchange workflow. Choose **Independent documents** there to use the unrestricted native tools. The optional URL flag `&independent` starts directly in that mode.
 
 Click a Cube Dance vertex or a Tonnetz triad to audition a chord before adding it. The editor's Play or Replay button auditions the current chord. Section and Song play the corresponding shared notes. **Progression tools** sits inside the editor and opens on demand for section, chord and additional edit controls.
@@ -38,7 +40,7 @@ Run the Chromium probe with the workspace launcher running and a local Playwrigh
 ```sh
 node tests/harmonic-editing-browser.mjs
 node tests/workspace-browser.mjs
-node tests/harmony-browser.mjs
+node tests/navigation-browser.mjs
 ```
 
 The loopback bind was denied here. Chromium failed Mach port registration before page load. The new browser probe needs independent verification for real layout, focus, live sound and the edited 100-switch scenario. Shared audition preserves note timing and velocity at the scheduling boundary. It uses the existing pitched voices, with their native envelope behavior. Percussion semantics and controller automation remain stored but are outside the current audition path.
