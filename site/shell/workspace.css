@@ -1,0 +1,25 @@
+.hosted { display:flex; flex-direction:column; height:100dvh; overflow:hidden }
+.hosted header,.hosted main footer,.expanded #info { display:none }
+.hosted main { overflow:auto; padding:0 2% 32px; margin:0 auto; width:min(1200px,100%); flex:1 }
+#workspace { background:#111825; border-bottom:1px solid var(--line); padding:8px 14px; max-height:46dvh; overflow:auto }
+#workspace strong { color:var(--mint) }
+#workspace button,#workspace select { font-size:13px; padding:7px 11px; border-radius:7px }
+#workspace select { max-width:200px; background:var(--panel); color:inherit }
+#workspace .bar { gap:7px }
+#workspace nav strong { margin-right:12px; font-size:18px }
+#info,#approval { margin-top:7px; font-size:13px; color:var(--muted) }
+#approval { padding:8px; border:1px solid var(--line); border-radius:10px; background:#20233b }
+#current,#transferStatus { overflow-wrap:anywhere }
+#current { max-width:32ch; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#info #native,#panic { margin-left:auto }
+#panic { color:#ffb9af; border-color:#794740 }
+#dirty { color:#ffce80 }
+#editors { flex:1; min-height:0; position:relative }
+#editors iframe { width:100%; height:100%; border:0; display:block; position:absolute; inset:0 }
+#workspace.busy :is(button:not(#panic),select,label) { pointer-events:none; opacity:.6 }
+@media(max-width:680px) {
+  #workspace { padding:6px }
+  #workspace nav strong { font-size:15px }
+  #workspace button { font-size:12px; padding:6px }
+  #workspace .bar { gap:4px }
+}

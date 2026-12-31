@@ -1,0 +1,88 @@
+  // Only authored chord voices participate in hosted edits. Analysis, separate
+  // backing tracks and the immutable originalPerformance have independent owners.
+  function ownedNotes(step) {
+    if (!step || window.TonnetzPerformanceModel.isStepAnalytical(step)) return [];
+    const ids=new Set(step.noteEventIds || []);
+    return (state.projectModel?.noteEvents || []).filter(n=>ids.has(n.id) && (!n.chordId || n.chordId===step.id));
+  }
+  function resizeOwnedNotes(step) {
+    const ticks=Math.round(step.beats*TonnetzFileExchange.PPQ);
+    const ratio=ticks/(step.durationTicks || ticks);
+    for (const note of ownedNotes(step)) {
+      const start=step.startTick||0;
+      note.startTick=start+Math.round((note.startTick-start)*ratio);
+      note.durationTicks=Math.max(1,Math.round(note.durationTicks*ratio));
+    }
+    step.durationTicks=ticks;
+  }
+  function removeOwnedNotes(steps) {
+    const pm=state.projectModel;
+    if (!pm?.noteEvents) return;
+    const removed=new Set(steps.flatMap(ownedNotes));
+    pm.noteEvents=pm.noteEvents.filter(n=>!removed.has(n));
+    const ids=new Set(steps.map(s=>s.id));
+    for(const n of pm.noteEvents) if(ids.has(n.chordId)) delete n.chordId;
+  }
+  function reorderOwnedSteps(steps) {
+    const starts=steps.map(s=>s.startTick).filter(Number.isFinite);
+    if(!starts.length) return;
+    let cursor=Math.min(...starts);
+    for(const step of steps) {
+      const delta=cursor-(step.startTick??cursor);
+      for(const n of ownedNotes(step)) n.startTick+=delta;
+      step.startTick=cursor;
+      cursor+=step.durationTicks ?? Math.round(step.beats*TonnetzFileExchange.PPQ);
+    }
+  }
+  function syncOwnedPitches(before,after) {
+    if(before.length>1 && before.every(s=>s.id) &&
+       before.some((s,i)=>s.id!==after[i]?.id) &&
+       before.every(s=>after.some(t=>s.id===t.id))) {
+      reorderOwnedSteps(after);
+      return;
+    }
+    before.forEach((old,i)=>{
+      const notes=ownedNotes(old).sort((a,b)=>a.midi-b.midi);
+      if (!notes.length || !after[i]) return;
+      const next=preserveStepOwnershipMetadata(old,after[i]);
+      Object.assign(after[i],next);
+      const pitches=resolveStepSoundingMidi(next,null);
+      if (!pitches.length) return;
+      const from=resolveStepSoundingMidi(old,null);
+      notes.forEach((n,j)=>{
+        // Preserve repeated strikes of a single voice and arpeggio offsets.
+        const voice=notes.length===from.length ? j : from.indexOf(n.midi);
+        if (voice>=0 && voice<pitches.length) n.midi=pitches[voice];
+        else n.midi=mapNoteMidiToTargetPcs(n.midi,pitches.map(mod12));
+      });
+      after[i].resolvedMidiNotes=[...pitches];
+    });
+  }
+  let requestedTone=false;
+  const editor = {
+    id:'tonnetz', version:'3.0.1',
+    title:()=>state.songTitle, playing:()=>state.isPlayingProg,
+    snapshot:()=>TonnetzFileExchange.buildNativeProject(),
+    performance:()=>TonnetzFileExchange.buildMusicStudioExchange(),
+    parse:text=>TonnetzFileExchange.parseJsonExchange(text),
+    commit(parsed) {
+      const result=commitImportTransaction(parsed,{mode:'replace'});
+      if (!result.ok) throw Error('Tonnetz declined import');
+      setTransposeMode('literal');
+    },
+    stop() {
+      clearTimeout(earPlayTimer);
+      stopProgressionPlayback();
+      if (limiterNode) limiterNode.disconnect();
+    },
+    arm() {
+      if (limiterNode) limiterNode.toDestination();
+      if (!requestedTone && typeof Tone==='undefined') {
+        requestedTone=true;
+        const script=document.createElement('script');
+        script.src='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';
+        script.onerror=()=>setAudioStatus('fallback','Native Web Audio');
+        document.head.append(script);
+      }
+    }
+  };

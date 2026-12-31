@@ -1,0 +1,208 @@
+import {test, after} from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {host} from './host.mjs';
+import '../site/shared/exchange/session.js';
+import '../site/adapters/cube-runtime.js';
+import '../site/adapters/tonnetz-runtime.js';
+import '../site/adapters/route.js';
+import '../site/shared/exchange/validate.js';
+import '../site/shared/exchange/compare.js';
+import '../site/shell/transfer.js';
+
+const editors=[];
+async function open(app='tonnetz') {
+  const editor=await host(app);
+  editors.push(editor);
+  return editor;
+}
+after(()=>{
+  for(const h of editors) h.close();
+  assert.deepEqual(editors.flatMap(h=>h.errors),[]);
+});
+const cube=await open('cube'), target=await open();
+const ref=Harmonia.cube.reference();
+const encode=doc=>new TextEncoder().encode(JSON.stringify(doc));
+const preview=doc=>Harmonia.createSession('cube','tonnetz').load(new Blob([encode(doc)]));
+const live=h=>h.call('export');
+const notes=h=>live(h).noteEvents;
+const snapshot=h=>h.call('snapshot');
+const stage=(h,doc)=>Harmonia.transfer.stage({call:h.call,dispose:h.close},{bytes:encode(doc),transaction:'test'});
+const imported=async doc=>{
+  const h=await open();
+  await stage(h,doc);
+  h.call('activate');
+  return h;
+};
+
+function unusual() {
+  const doc=Harmonia.cube.reference();
+  doc.metadata.title='Doubled high voices';
+  doc.tempoMap.push({tick:1440,bpm:129});
+  doc.automation=[{trackId:'trk_chords',tick:30,parameter:'cc64',value:127}];
+  const pitches=[72,87,87];
+  doc.chords[0].resolvedMidiNotes=pitches;
+  doc.chords[0].durationTicks=1440;
+  doc.chords[1].startTick=1440;
+  doc.chords[1].durationTicks=2400;
+  doc.noteEvents.slice(0,3).forEach((n,i)=>{
+    n.midi=pitches[i];
+    n.durationTicks=1200+i*95;
+    n.velocity=43+i*20;
+  });
+  doc.noteEvents.slice(3,6).forEach(n=>{n.startTick=1440;n.durationTicks=2400});
+  return doc;
+}
+
+test('IT01 Cube Dance boot and seeded graph',()=>{
+  assert.equal(cube.w.__CUBEDANCE_STUDIO__.APP_VERSION,'1.2.1');
+  assert.equal(live(cube).chords.length,4);
+});
+test('IT02 Tonnetz boot',()=>assert.equal(target.w.TonnetzFileExchange.PPQ,960));
+test('IT03 ready and capabilities',()=>{
+  for(const h of [cube,target]) {
+    const ready=h.messages.find(m=>m.type==='ready');
+    assert.equal(ready.protocol,'harmonia/1');
+    assert.ok(ready.value.capabilities.includes('snapshot'));
+    assert.equal(ready.value.playing,false);
+  }
+});
+test('IT04 compose and export using Cube Dance',()=>{
+  cube.call('activate');
+  cube.click('#btnAddCurrent');
+  assert.equal(snapshot(cube).format,'CubeDanceNativeProject');
+  assert.equal(live(cube).metadata.exportProfile,'complete_performance');
+  assert.equal(live(cube).chords.length,5);
+});
+test('IT05 in-memory Cube export through preview and Tonnetz',async()=>{
+  const original=live(cube);
+  assert.deepEqual(Harmonia.transfer.preflight(await preview(original)),[]);
+  const h=await imported(original);
+  assert.equal(notes(h).length,original.noteEvents.length);
+});
+test('IT06 cancel leaves both unchanged',()=>{
+  const before=[notes(cube),notes(target)];
+  target.call('preview',{transaction:'a',text:JSON.stringify(ref)});
+  target.call('cancel');
+  assert.throws(()=>target.call('accept',{transaction:'a'}));
+  assert.deepEqual([notes(cube),notes(target)],before);
+});
+test('IT07 explicit matching acceptance required',()=>{
+  target.call('preview',{transaction:'ref',text:JSON.stringify(ref)});
+  assert.throws(()=>target.call('accept',{transaction:'wrong'}));
+  assert.notEqual(notes(target).length,36);
+  assert.equal(target.call('accept',{transaction:'ref'}).completed,true);
+});
+test('IT08 committed native state owns performance',()=>{
+  assert.equal(snapshot(target).projectModel.noteEvents.length,36);
+  assert.deepEqual(snapshot(target).preservedExtensions.cubeDance,ref.extensions.cubeDance);
+});
+test('IT09 section names and order',()=>assert.deepEqual(live(target).sections,ref.sections));
+test('IT10 literal chord sequence',()=>assert.deepEqual(live(target).chords.map(c=>c.resolvedMidiNotes),ref.chords.map(c=>c.resolvedMidiNotes)));
+test('IT11 exact note multiset',()=>assert.ok(Harmonia.compareNotes(ref.noteEvents,notes(target)).every(r=>r.status==='preserved')));
+test('IT12 actual re-export audit',()=>assert.deepEqual(Harmonia.transfer.verify(ref,live(target)),{sections:3,chords:12,notes:36}));
+test('IT13 octave, unisons, tempo, automation and irregular durations',async()=>{
+  const fixture=unusual(), h=await imported(fixture);
+  assert.deepEqual(live(h).tempoMap,fixture.tempoMap);
+  assert.deepEqual(live(h).automation,fixture.automation);
+  assert.deepEqual(notes(h).slice(0,3).map(n=>n.midi),[72,87,87]);
+  for(const delta of [12,-12]) {
+    h.click('[data-td-shift="'+delta+'"]');
+    assert.equal(notes(h)[0].midi,delta===12?84:72);
+    assert.deepEqual(notes(h).slice(3).map(n=>n.midi),fixture.noteEvents.slice(3).map(n=>n.midi));
+  }
+});
+test('IT14 positive and negative pitch edits',()=>{
+  target.call('activate');
+  target.click('.prog-pill');
+  assert.deepEqual([...target.w.__TONNETZ_LAST_AUDITION_MIDI__],[60,63,67]);
+  for (const n of [2,-2]) {
+    target.click('[data-td-shift="'+n+'"]');
+    assert.equal(notes(target)[0].midi,n===2?62:60);
+  }
+});
+test('IT15 geometric and duration changes update only owned notes',()=>{
+  const before=notes(target);
+  target.click('[data-td-op="P"]');
+  assert.deepEqual(notes(target).slice(0,3).map(n=>n.midi),[60,64,67]);
+  target.click('.prog-beats');
+  assert.equal(notes(target)[0].durationTicks,3840);
+  assert.deepEqual(notes(target).slice(3),before.slice(3));
+});
+test('IT16 undo and redo restore stored events',()=>{
+  const edited=notes(target);
+  target.click('#undoProgBtn');
+  assert.equal(notes(target)[0].durationTicks,1920);
+  target.click('#redoProgBtn');
+  assert.deepEqual(notes(target),edited);
+});
+test('IT17 independent documents, add and delete',()=>{
+  const original=notes(cube);
+  target.click('#addCustomToProgBtn');
+  assert.equal(live(target).chords.length,13);
+  target.click('.prog-del');
+  assert.equal(live(target).chords.length,12);
+  assert.ok(!notes(target).some(n=>n.chordId==='ref_ch_1'));
+  assert.deepEqual(notes(cube),original);
+});
+test('IT18 switching preserves live working state',()=>{
+  const original=notes(target);
+  assert.ok(target.call('deactivate').dirty);
+  cube.call('activate');
+  cube.call('deactivate');
+  target.call('activate');
+  assert.deepEqual(notes(target),original);
+});
+test('IT19 edited destination rejects replacement',()=>{
+  const original=notes(target);
+  target.call('deactivate');
+  assert.throws(()=>target.call('preview',{transaction:'b',text:JSON.stringify(ref)}),/staging/);
+  assert.deepEqual(notes(target),original);
+});
+test('IT20 re-export discrepancy disposes staging and keeps previous destination',async()=>{
+  const original=notes(target), h=await open();
+  let discarded=false;
+  const candidate={dispose(){discarded=true;h.close()},call(op,payload){
+    const result=h.call(op,payload);
+    if(op==='export') result.noteEvents[0].midi++;
+    return result;
+  }};
+  await assert.rejects(Harmonia.transfer.stage(candidate,{transaction:'bad',bytes:encode(ref)}),/note events/);
+  assert.ok(discarded);
+  assert.deepEqual(notes(target),original);
+});
+test('IT21 playback resolver counts explicit voices once',async()=>{
+  const h=await imported(ref);
+  assert.equal(h.w.TonnetzPerformanceModel.resolveProjectPerformanceEvents({scope:'complete'}).length,36);
+});
+test('IT22 transport starts, stops and releases timers',async()=>{
+  const h=await imported(ref);
+  h.click('#playSongBtn');
+  assert.ok(h.call('summary').playing);
+  assert.equal(h.call('panic').playing,false);
+  assert.equal(h.w.__TONNETZ_PLAYBACK_DEBUG__.pendingTimerCount,0);
+  cube.call('activate');
+  cube.click('#btnPlaySong');
+  assert.ok(cube.call('summary').playing);
+  assert.equal(cube.call('deactivate').playing,false);
+});
+test('IT23 malformed, foreign and unexpected bridge messages',()=>{
+  for(const override of [{origin:'https://invalid.test'},{source:null},{data:{protocol:'harmonia/2'}}])
+    assert.equal(cube.dispatch('export',{},override),undefined);
+  assert.equal(cube.dispatch('unknown'),undefined);
+  assert.throws(()=>cube.call('export',{script:'invalid'}),/payload/);
+});
+test('IT24 native save and reload in another Tonnetz instance',async()=>{
+  const h=await imported(unusual());
+  h.click('[data-td-shift="-12"]');
+  const fresh=await open(), api=fresh.w.TonnetzFileExchange;
+  const parsed=api.parseJsonExchange(JSON.stringify(snapshot(h)));
+  assert.ok(api.commitImportTransaction(parsed,{mode:'replace'}).ok);
+  assert.deepEqual(notes(fresh),notes(h));
+  assert.deepEqual(live(fresh).tempoMap,live(h).tempoMap);
+  assert.deepEqual(live(fresh).extensions.cubeDance,live(h).extensions.cubeDance);
+});
+test('IT25 standalone baseline',()=>{
+  const checks=execFileSync('shasum',['-a','256','-c','SHA256SUMS'],{encoding:'utf8'});
+  assert.equal(checks.match(/: OK/g)?.length,8);
+});

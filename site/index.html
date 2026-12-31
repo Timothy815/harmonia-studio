@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Musical Exchange Preview · Harmonia Studio</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./studio.css">
+<link rel="stylesheet" href="./shell/workspace.css">
 <script defer src="./shared/exchange/session.js"></script>
 <script defer src="./adapters/cube-runtime.js"></script>
 <script defer src="./adapters/tonnetz-runtime.js"></script>
@@ -14,6 +15,9 @@
 <script defer src="./shared/exchange/validate.js"></script>
 <script defer src="./shared/exchange/compare.js"></script>
 <script defer src="./preview.js"></script>
+<script src="./shell/transfer.js" defer></script>
+<script src="./shell/channel.js" defer></script>
+<script src="./shell/workspace.js" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -21,6 +25,34 @@
 <path d="M4 16v8m8-15v22m8-27v32m8-27v22m8-15v8"/><path d="M4 20h32" opacity=".5"/></svg>
 <strong>Harmonia Studio</strong><span class="tag">Read-only</span>
 </div></header>
+<section id="workspace" hidden>
+<nav aria-label="Workspace" class="bar">
+<strong>Harmonia Studio</strong>
+<button id="cube">Cube Dance</button>
+<button id="preview">Exchange Preview</button>
+<button id="tonnetz">Tonnetz</button>
+<select id="documents" hidden aria-label="Tonnetz documents"></select>
+<button id="send" class="primary">Send to Tonnetz</button>
+<button id="back" hidden>Return to Cube Dance</button>
+<button id="panic">Stop All Audio</button>
+<button id="expand" aria-pressed="false">Expand</button>
+</nav>
+<div id="info" class="bar">
+<strong id="current"></strong><span id="dirty"></span>
+<span id="transferStatus" role="status"></span>
+<button id="native">Download native</button>
+<button id="export">Export MSE</button>
+<button id="original" hidden>Original MSE</button>
+<button id="revision" hidden>Source snapshot</button>
+</div>
+<div id="approval" class="bar" hidden>
+<label><input type="checkbox" id="ack"> I accept the reported metadata and label limitations. Keep the original separately.</label>
+<button class="primary" id="accept" disabled>Open in Tonnetz</button>
+<button id="differences">View Detailed Differences</button>
+<button id="reject">Cancel Transfer</button>
+</div>
+</section>
+<div id="editors" hidden></div>
 <main class="wrap">
 <h1>Musical Exchange Preview</h1>
 <p>Inspect how Tonnetz interprets a Cube Dance performance before transferring it.</p>

@@ -100,6 +100,7 @@
   $('prev').onclick=()=>{page--;renderTable()};
   $('next').onclick=()=>{page++;renderTable()};
   function reset(message) {
+    Harmonia.onPreview?.(null);
     revision++;
     session.cancel();
     result=null;
@@ -122,6 +123,7 @@
       render(result);
       const m=result.left.metadata;
       $('message').textContent=(file?.name??'Reference example')+' · '+(m.sourceApplication??m.sourceApp)+' v'+(m.sourceVersion??'unknown')+' · Preview only';
+      Harmonia.onPreview?.({result,bytes:session.originalBytes()});
     } catch(error) {
       if (token!==revision) return;
       reset('Unable to preview. '+error.message);
@@ -135,4 +137,5 @@
   $('cancel').onclick=()=>reset('Preview cancelled. No project was changed.');
   document.addEventListener('keydown',e=>{if(e.key==='Escape') $('cancel').click()});
   reset($('message').textContent);
+  Harmonia.preview={load,reset};
 })();

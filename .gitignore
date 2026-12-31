@@ -22,3 +22,6 @@ coverage/
 .idea/
 .vscode/
 *.swp
+
+# Hosted HTML copies generated from the verified baseline
+/site/editors/
