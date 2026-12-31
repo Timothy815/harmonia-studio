@@ -13,6 +13,35 @@ try {
   await cube.locator('#btnAddCurrent').click();
   const original=()=>cube.locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').noteEvents);
   const notes=await original();
+  await page.focus('#group-Compose');
+  await page.keyboard.press('Enter');
+  await page.locator('#tab').waitFor();
+  await page.locator('#tab').press('Space');
+  await page.waitForSelector('#tab[aria-pressed=true]');
+  await page.click('#group-Sound');
+  await page.locator('#forge').waitFor();
+  await page.click('#group-Compose');
+  await page.waitForSelector('#tab[aria-pressed=true]');
+  await page.click('#group-Harmony');
+  await page.waitForSelector('#cube[aria-pressed=true]');
+  assert.equal(await page.locator('iframe').count(),1);
+  assert.deepEqual(await original(),notes);
+  for(const width of [320,390,768,1024,1280,1500]) {
+    await page.setViewportSize({width,height:850});
+    const dimensions=await page.locator('#workspace nav').evaluate(node=>({
+      fits:node.scrollWidth<=node.clientWidth,height:node.offsetHeight
+    }));
+    assert.ok(dimensions.fits,'overflow at '+width);
+    if(width>=1280) assert.ok(dimensions.height<=48,'desktop toolbar at '+width);
+    assert.ok(await page.locator('#panic').isVisible());
+  }
+  await page.click('#expand');
+  assert.ok(!(await page.locator('#groups').isVisible()));
+  await page.click('#expand');
+  await page.click('#fileMenu');
+  await page.fill('#projectName','Study');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#projectTitle').innerText(),'Study');
   await page.click('#send');
   await page.locator('#approval').waitFor();
   assert.ok(await page.isDisabled('#accept'));
@@ -21,7 +50,7 @@ try {
   await page.click('#send');
   await page.check('#ack');
   await page.click('#accept');
-  await page.getByText(/Committed and verified/).waitFor();
+  await page.locator('#transferStatus').filter({hasText:/Committed and verified/}).waitFor();
   const tonnetz=page.frameLocator('iframe[title="Tonnetz Composer Studio"]');
   const exported=()=>tonnetz.locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange());
   assert.equal((await exported()).noteEvents.length,notes.length);
@@ -34,8 +63,9 @@ try {
   await tonnetz.locator('#redoProgBtn').click();
   await tonnetz.locator('#playSongBtn').click();
   await page.click('#panic');
-  await page.getByText('All editors stopped').waitFor();
+  await page.locator('#transferStatus').filter({hasText:'All editors stopped'}).waitFor();
   const download=page.waitForEvent('download');
+  await page.click('#fileMenu');
   await page.click('#native');
   assert.match((await download).suggestedFilename(),/\.tonnetz\.json$/);
   await page.click('#back');

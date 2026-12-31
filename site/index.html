@@ -16,6 +16,7 @@
 <script defer src="./shared/exchange/compare.js"></script>
 <script defer src="./preview.js"></script>
 <script src="./shell/transfer.js" defer></script>
+<script src="./shell/registry.js" defer></script>
 <script src="./shell/channel.js" defer></script>
 <script src="./shell/workspace.js" defer></script>
 </head>
@@ -26,25 +27,31 @@
 <strong>Harmonia Studio</strong><span class="tag">Read-only</span>
 </div></header>
 <section id="workspace" hidden>
-<nav aria-label="Workspace" class="bar">
-<strong>Harmonia Studio</strong>
-<button id="cube">Cube Dance</button>
-<button id="preview">Exchange Preview</button>
-<button id="tonnetz">Tonnetz</button>
+<nav aria-label="Workspace">
+<strong id="brand" title="Harmonia Studio"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9v6m5-10v14m8-14v14m5-10v6M8 12h8"/></svg><span>Harmonia Studio</span></strong>
+<button id="fileMenu" aria-expanded="false" aria-controls="info" title="Project and files">File ▾</button>
+<div id="info" hidden>
+<label>Session project<input id="projectName" maxlength="80"></label>
+<small id="projectId"></small>
+<strong id="current"></strong>
+<span id="detailStatus"></span>
 <select id="documents" hidden aria-label="Tonnetz documents"></select>
-<button id="send" class="primary">Send to Tonnetz</button>
-<button id="back" hidden>Return to Cube Dance</button>
-<button id="panic">Stop All Audio</button>
-<button id="expand" aria-pressed="false">Expand</button>
-</nav>
-<div id="info" class="bar">
-<strong id="current"></strong><span id="dirty"></span>
-<span id="transferStatus" role="status"></span>
 <button id="native">Download native</button>
 <button id="export">Export MSE</button>
 <button id="original" hidden>Original MSE</button>
 <button id="revision" hidden>Source snapshot</button>
+<p>Session only · Save each editor separately. Transfers create independent copies.</p>
 </div>
+<div id="groups" role="group" aria-label="Workspaces"></div>
+<div id="tools" role="group" aria-label="Editors"></div>
+<button id="preview" aria-label="Exchange Preview" title="Exchange Preview · independent copy"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h16l-4-4m6 12H5l4 4"/></svg></button>
+<div id="identity"><strong id="projectTitle"></strong><span id="transferStatus" role="status"></span></div>
+<span id="dirty" role="img" title="Unsaved editor changes"></span>
+<button id="send" class="primary" title="Preview an independent copy in Tonnetz">Send to Tonnetz</button>
+<button id="back" hidden title="Return to Cube Dance">← Cube Dance</button>
+<button id="panic" aria-label="Stop All Audio" title="Stop All Audio"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg></button>
+<button id="expand" aria-label="Expanded workspace" title="Toggle expanded workspace" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+</nav>
 <div id="approval" class="bar" hidden>
 <label><input type="checkbox" id="ack"> I accept the reported metadata and label limitations. Keep the original separately.</label>
 <button class="primary" id="accept" disabled>Open in Tonnetz</button>
@@ -53,6 +60,9 @@
 </div>
 </section>
 <div id="editors" hidden></div>
+<section id="planned" hidden><small>Planned workspace editor</small><h1 id="plannedName"></h1>
+<p>This editor is available separately in standalone/. Your open editors remain in this session.</p>
+<button id="resume">Return to Cube Dance</button></section>
 <main class="wrap">
 <h1>Musical Exchange Preview</h1>
 <p>Inspect how Tonnetz interprets a Cube Dance performance before transferring it.</p>

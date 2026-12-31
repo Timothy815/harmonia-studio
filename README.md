@@ -1,5 +1,7 @@
 # Harmonia Studio
 
+**[Phase 3C workspace](docs/PHASE_3C.md)** · On macOS run `./Start\ Workspace.command` with Node and Python 3, then open [Harmonia Studio](http://127.0.0.1:8732/?workspace). Harmony hosts Cube Dance and Tonnetz. Transfers create independent copies. Save each native document before closing. The other six tools run separately.
+
 Harmonia Studio brings together eight browser-based tools for studying music theory, composing, arranging and designing sounds. The long-term goal is to help musicians move from exploring a musical idea to writing and arranging it within one studio.
 
 This baseline preserves the eight independently developed applications. Each runs separately. To try one, download or clone the repository and open its HTML file from [standalone/](standalone/) in a browser.

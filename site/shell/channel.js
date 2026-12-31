@@ -1,12 +1,12 @@
 (() => {
-  const versions={cube:'1.2.1',tonnetz:'3.0.1'};
   const protocol='harmonia/1';
   function connect(app,container,onStatus) {
-    if (!Object.hasOwn(versions,app) || location.origin==='null') throw Error('Unsupported host');
+    const tool=Harmonia.registry.get(app);
+    if (!tool?.runtime || location.origin==='null') throw Error('Unsupported host');
     const frame=document.createElement('iframe'), instance=crypto.randomUUID();
     const origin=location.origin, requests=new Map();
-    frame.title=app==='cube'?'Cube Dance Composer Studio':'Tonnetz Composer Studio';
-    frame.src='./editors/'+app+'.html#'+instance;
+    frame.title=tool.name;
+    frame.src=tool.runtime+'#'+instance;
     frame.hidden=true;
     let nextId=0, disposed=false, readyResolve, readyReject;
     const ready=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject});
@@ -21,7 +21,7 @@
       if (event.source!==frame.contentWindow || event.origin!==origin || m?.instance!==instance ||
           m.protocol!==protocol || m.app!==app) return;
       if (m.type==='ready' && !channel.identity && validStatus(m.value) &&
-          m.value.version===versions[app] && Array.isArray(m.value.capabilities)) {
+          m.value.version===tool.version && Array.isArray(m.value.capabilities)) {
         clearTimeout(timer);
         channel.identity=m.value;
         channel.status=m.value;
