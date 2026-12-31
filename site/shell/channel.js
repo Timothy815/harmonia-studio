@@ -1,12 +1,14 @@
 (() => {
   const protocol='harmonia/1';
+  const script=document.currentScript || document.querySelector('script[src*="shell/channel.js"]');
+  const version=new URL(script.src).search;
   function connect(app,container,onStatus) {
     const tool=Harmonia.registry.get(app);
     if (!tool?.runtime || location.origin==='null') throw Error('Unsupported host');
     const frame=document.createElement('iframe'), instance=crypto.randomUUID();
     const origin=location.origin, requests=new Map();
     frame.title=tool.name;
-    frame.src=tool.runtime+'#'+instance;
+    frame.src=tool.runtime+version+'#'+instance;
     frame.hidden=true;
     let nextId=0, disposed=false, readyResolve, readyReject;
     const ready=new Promise((resolve,reject)=>{readyResolve=resolve;readyReject=reject});

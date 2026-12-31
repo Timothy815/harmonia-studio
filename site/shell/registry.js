@@ -6,7 +6,7 @@
     ['tonnetz','Harmony','Tonnetz','Tonnetz Composer Studio','3.0.1','./editors/tonnetz.html'],
     ['cube','Harmony','Cube Dance','Cube Dance Composer Studio','1.2.1','./editors/cube.html'],
     ['fifths','Harmony','Circle of Fifths','Circle of Fifths Studio','5.1.3'],
-    ['euclidean','Rhythm','Euclidean','Euclidean Rhythm Studio','2.0.1'],
+    ['euclidean','Rhythm','Euclidean Rhythm','Euclidean Rhythm Studio','2.0.1'],
     ['forge','Sound','Signal Forge','Signal Forge Modular Studio','1.4.1'],
     ['intervals','Explore','Circle of Intervals','Circle of Intervals Studio','1.2.1']
   ].map(([id,group,label,name,version,runtime])=>Object.freeze({id,group,label,name,version,runtime}));

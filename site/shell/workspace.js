@@ -2,8 +2,13 @@
   if (!new URLSearchParams(location.search).has('workspace')) return;
   const $=id=>document.getElementById(id);
   const main=document.querySelector('main');
+  let notice;
   function status(message) {
     $('detailStatus').textContent=$('transferStatus').title=$('transferStatus').textContent=message;
+    clearTimeout(notice);
+    $('transferStatus').hidden=/^(Independent|Planned|No pending|Exchange Preview)/.test(message);
+    if(!/^(Stopped|Blocked|Use Start)/.test(message))
+      notice=setTimeout(()=>$('transferStatus').hidden=true,4500);
   }
   const destinations=[];
   let source, destination, active, pending, sending, busy=false;
@@ -30,9 +35,14 @@
   for(const group of registry.groups) {
     const button=document.createElement('button');
     button.id='group-'+group;
+    button.dataset.group=group;
     button.title=group;
     button.setAttribute('aria-label',group);
     button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[group]+'"/></svg><span>'+group+'</span>';
+    if(!registry.tools.some(t=>t.group===group && t.runtime)) {
+      button.insertAdjacentHTML('beforeend','<small>Planned</small>');
+      button.setAttribute('aria-label',group+' (planned)');
+    }
     button.onclick=()=>navigate(project.resume(group));
     $('groups').append(button);
   }
@@ -52,22 +62,86 @@
     project.rename($('projectName').value);
     update();
   };
-  function menu(open) {
-    $('info').hidden=!open;
-    $('fileMenu').setAttribute('aria-expanded',String(open));
-    if(open) $('projectName').value=project.identity.title;
+  const triggers=['fileMenu','workspaceMenu','editorMenu','more'].map($);
+  const panel=button=>$(button.getAttribute('aria-controls'));
+  let opened=null;
+  function layout() {
+    const group=project.view?.group || 'Harmony';
+    const single=registry.tools.filter(t=>t.group===group).length===1;
+    $('single').hidden=!single;
+    $('single').textContent=single?registry.get(project.view.editor).label+(innerWidth<360?'':' · Planned'):'';
+    $('editorMenu').hidden=single || innerWidth>=720;
+    $('more').hidden=group!=='Harmony' || innerWidth>=980;
+    for(const button of triggers) {
+      const list=panel(button);
+      const inline=button.hidden;
+      list.classList.toggle('popup',!inline);
+      list.hidden=inline ? (list.id==='tools'?single:group!=='Harmony') : opened!==button;
+      button.setAttribute('aria-expanded',String(opened===button));
+    }
   }
-  $('fileMenu').onclick=()=>menu($('info').hidden);
+  function menu(button=null,focus=false) {
+    opened=button || null;
+    layout();
+    if(!button) return;
+    if(button===$('fileMenu')) $('projectName').value=project.identity.title;
+    const list=panel(button);
+    const left=Math.max(4,Math.min(button.getBoundingClientRect().left,innerWidth-list.offsetWidth-4));
+    list.style.left=left+'px';
+    if(focus) (list.querySelector('button[aria-pressed=true]:not([hidden])') ||
+      list.querySelector('input,button:not([hidden])'))?.focus();
+  }
+  function dismiss() {
+    const previous=opened;
+    menu();
+    previous?.focus();
+  }
+  for(const button of triggers) {
+    button.onclick=e=>menu(opened===button?null:button,e.detail===0);
+    panel(button).addEventListener('click',e=>{if(opened && e.target.closest('button')) dismiss()});
+  }
+  function shortcut(e) {
+    if(!e.ctrlKey || !e.shiftKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented ||
+       !/^Digit[0-9]$/.test(e.code) || e.target.isContentEditable ||
+       e.target.closest?.('input,textarea,select,[role=textbox],[contenteditable]')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if(e.repeat) return;
+    const n=Number(e.code.slice(-1));
+    if(n===0) return $('panic').click();
+    if(busy) return;
+    if(n===9) return $('expand').click();
+    if(document.body.classList.contains('expanded')) $('expand').click();
+    dismiss();
+    if(n===6) return menu($('workspaceMenu'),true);
+    if(n<=5) return navigate(project.resume(registry.groups[n-1]));
+    const tools=registry.tools.filter(t=>t.group===project.view?.group);
+    if(tools.length<2) return;
+    const i=tools.findIndex(t=>t.id===project.view.editor);
+    navigate(tools[(i+tools.length+(n===7?-1:1))%tools.length].id);
+  }
+  window.addEventListener('keydown',shortcut,true);
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape' && !$('info').hidden) {menu(false);$('fileMenu').focus()}
+    if(e.key==='Escape' && opened) {e.preventDefault();dismiss();return}
+    if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key) ||
+       e.target.matches?.('input,select,textarea')) return;
+    if(triggers.includes(e.target) && !opened) {
+      e.preventDefault();menu(e.target,true);return;
+    }
+    if(!opened) return;
+    const items=[...panel(opened).querySelectorAll('button:not([hidden]),input,select:not([hidden]),summary')];
+    const i=items.indexOf(e.target);
+    e.preventDefault();
+    items[e.key==='Home'?0:e.key==='End'?items.length-1:
+      (i+items.length+(e.key==='ArrowUp'?-1:1))%items.length]?.focus();
   });
   function outside(e) {
-    if(!$('info').contains(e.target) && e.target!==$('fileMenu')) menu(false);
+    if(opened && !panel(opened).contains(e.target) && !opened.contains(e.target)) menu();
   }
   document.addEventListener('pointerdown',outside);
   document.addEventListener('focusin',outside);
-  window.addEventListener('blur',()=>menu(false));
-  $('info').addEventListener('click',e=>{if(e.target.closest('button')) menu(false)});
+  window.addEventListener('blur',()=>menu());
+  window.addEventListener('resize',()=>menu());
 
   function update() {
     const {group,editor}=project.view || {group:'Harmony',editor:'cube'};
@@ -76,6 +150,15 @@
       if(doc && c.status.revision>=doc.revision) project.observe(doc.id,doc.revision,c.status);
     }
     document.body.dataset.group=group;
+    const selector=$('workspaceMenu');
+    if(selector.dataset.group!==group) {
+      selector.dataset.group=group;
+      selector.replaceChildren(...[...$('group-'+group).children].slice(0,2).map(el=>el.cloneNode(true)));
+      selector.setAttribute('aria-label','Workspace · '+group);
+    }
+    $('editorMenu').textContent=registry.get(editor)?.label || 'Preview';
+    $('editorMenu').setAttribute('aria-label','Editor · '+$('editorMenu').textContent);
+    layout();
     for(const name of registry.groups)
       $('group-'+name).setAttribute('aria-pressed',String(name===group));
     for(const tool of registry.tools) {
@@ -83,6 +166,9 @@
       $(tool.id).setAttribute('aria-pressed',String(tool.id===editor));
     }
     $('projectTitle').textContent=project.identity.title;
+    $('projectTitle').title=project.identity.title;
+    const origin=active?.receipt?.transfer.source || (editor==='preview' && pending?.source);
+    $('provenance').textContent=origin?'Cube Dance '+origin.version+' · '+origin.title+' · revision '+origin.revision:'';
     const s=active?.status;
     $('current').textContent=s ? s.title+(s.playing?' · Playing':'') : registry.get(editor)?.name || 'Exchange Preview';
     document.title=$('current').textContent+' · '+project.identity.title+' · Harmonia Studio';
@@ -143,7 +229,11 @@
   }
   async function open(app) {
     const channel=Harmonia.connect(app,$('editors'),update);
-    try {return await channel.ready}
+    try {
+      await channel.ready;
+      channel.frame.contentWindow.addEventListener('keydown',shortcut,true);
+      return channel;
+    }
     catch(e) {channel.dispose();throw e}
   }
   function keep(channel) {
@@ -226,7 +316,7 @@
   $('resume').onclick=$('back').onclick=()=>navigate('cube');
   $('preview').onclick=()=>navigate('preview');
   $('documents').onchange=()=>run(async()=>{
-    menu(false);
+    menu();
     destination=destinations[$('documents').selectedIndex];
     await show(destination);
   });
@@ -251,6 +341,7 @@
     status(results.some(r=>r.status==='rejected')?'An editor did not confirm stop':'All editors stopped');
   };
   $('expand').onclick=()=>{
+    menu();
     const expanded=document.body.classList.toggle('expanded');
     $('expand').setAttribute('aria-pressed',String(expanded));
     active?.call('activate').catch(e=>status(e.message));

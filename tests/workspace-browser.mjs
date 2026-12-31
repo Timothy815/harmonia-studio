@@ -1,6 +1,7 @@
 // Optional real-browser gate. Run after starting the workspace server.
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import {layouts,warmCache,measure} from './navigation-browser.mjs';
 const {chromium}=createRequire(import.meta.url)(process.argv[2] || 'playwright');
 const browser=await chromium.launch({executablePath:process.argv[3]});
 try {
@@ -8,21 +9,42 @@ try {
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.setDefaultTimeout(25000);
+  const assets=[];
+  page.on('response',response=>{
+    const url=new URL(response.url());
+    if(url.origin==='http://127.0.0.1:8732') assets.push({url,cache:response.headers()['cache-control']});
+  });
   await page.goto('http://127.0.0.1:8732/?workspace');
+  await layouts(page,'initial');
+  const resources=assets.filter(a=>a.url.pathname!=='/');
+  assert.ok(resources.some(a=>a.url.pathname.endsWith('cube.html')));
+  assert.ok(assets.every(a=>a.cache?.includes('no-store')));
+  assert.ok(resources.every(a=>a.url.searchParams.has('v')));
+  assert.equal(new Set(resources.map(a=>a.url.search)).size,1);
   const cube=page.frameLocator('iframe[title="Cube Dance Composer Studio"]');
   await cube.locator('#btnAddCurrent').click();
   const original=()=>cube.locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').noteEvents);
   const notes=await original();
-  await page.focus('#group-Compose');
+  await page.focus('#workspaceMenu');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await page.locator('#tab').waitFor();
   await page.locator('#tab').press('Space');
   await page.waitForSelector('#tab[aria-pressed=true]');
-  await page.click('#group-Sound');
-  await page.locator('#forge').waitFor();
-  await page.click('#group-Compose');
+  async function group(name) {
+    await page.click('#workspaceMenu');
+    await page.click('#group-'+name);
+    await page.waitForSelector('body[data-group="'+name+'"] #workspace:not(.busy)');
+  }
+  for(const [name,label] of [['Rhythm','Euclidean Rhythm'],['Sound','Signal Forge'],['Explore','Circle of Intervals']]) {
+    await group(name);
+    assert.equal(await page.locator('#single').innerText(),label+' · Planned');
+    assert.ok(!await page.isVisible('#tools') && !await page.isVisible('#editorMenu'));
+  }
+  await group('Compose');
   await page.waitForSelector('#tab[aria-pressed=true]');
-  await page.click('#group-Harmony');
+  await group('Harmony');
   await page.waitForSelector('#cube[aria-pressed=true]');
   assert.equal(await page.locator('iframe').count(),1);
   assert.deepEqual(await original(),notes);
@@ -32,7 +54,7 @@ try {
       fits:node.scrollWidth<=node.clientWidth,height:node.offsetHeight
     }));
     assert.ok(dimensions.fits,'overflow at '+width);
-    if(width>=1280) assert.ok(dimensions.height<=48,'desktop toolbar at '+width);
+    if(width>=1280) assert.ok(dimensions.height<=44,'desktop toolbar at '+width);
     assert.ok(await page.locator('#panic').isVisible());
   }
   await page.click('#expand');
@@ -51,6 +73,7 @@ try {
   await page.check('#ack');
   await page.click('#accept');
   await page.locator('#transferStatus').filter({hasText:/Committed and verified/}).waitFor();
+  assert.equal(await measure(page),40);
   const tonnetz=page.frameLocator('iframe[title="Tonnetz Composer Studio"]');
   const exported=()=>tonnetz.locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange());
   assert.equal((await exported()).noteEvents.length,notes.length);
@@ -70,10 +93,12 @@ try {
   assert.match((await download).suggestedFilename(),/\.tonnetz\.json$/);
   await page.click('#back');
   await cube.locator('#btnAddCurrent').waitFor();
+  assert.equal(await measure(page),40);
   assert.deepEqual(await original(),notes);
   await page.click('#tonnetz');
   await tonnetz.locator('.prog-pill').first().waitFor();
   assert.equal((await exported()).noteEvents[0].midi,notes[0].midi+12);
   assert.deepEqual(errors,[]);
   console.log('Chromium transfer, edit, download and return passed');
+  await warmCache(browser);
 } finally {await browser.close()}

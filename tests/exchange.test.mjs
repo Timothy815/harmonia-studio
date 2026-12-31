@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {alter,asFile,baseline,genuineExport} from './fixtures.mjs';
 
-const files=[...readFileSync('site/index.html','utf8').matchAll(/script defer src="\.\/(.*?)"/g)].map(m=>m[1]);
+const files=[...readFileSync('site/index.html','utf8').matchAll(/script defer src="\.\/(.*?)"/g)].map(m=>m[1].split('?')[0]);
 const sources=files.map(file=>readFileSync('site/'+file,'utf8'));
 for (const file of files.slice(0,-1)) await import('../site/'+file);
 const {createSession,compare,compareNotes,validate,cube}=Harmonia;

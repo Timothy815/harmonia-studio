@@ -1,37 +1,54 @@
-.hosted { display:flex; flex-direction:column; height:100dvh; overflow:hidden }
+.hosted { --accent:var(--mint); display:flex; flex-direction:column; height:100dvh; overflow:hidden }
 .hosted header,.hosted main footer { display:none }
 .hosted main { overflow:auto; padding:0 2% 32px; margin:0 auto; width:min(1200px,100%); flex:1 }
-#workspace { background:#101621; border-bottom:1px solid var(--line); font-size:12px; z-index:2 }
-.hosted { --accent:var(--mint) }
-.hosted[data-group="Compose"] { --accent:#94caff }
-.hosted[data-group="Rhythm"] { --accent:#ffbe86 }
-.hosted[data-group="Sound"] { --accent:#c8acff }
-.hosted[data-group="Explore"] { --accent:#f7acc9 }
-#workspace nav,#groups,#tools,#brand,#workspace nav button { display:flex; align-items:center; gap:5px }
-#workspace nav { padding:5px 9px; min-height:44px; flex-wrap:wrap }
-#workspace svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; color:inherit }
-#brand { letter-spacing:-.45px; font-size:15px; margin-right:4px }
-#brand svg { color:var(--mint); width:24px; height:24px; stroke-width:2.6 }
-#groups,#tools { gap:1px; padding-left:6px; border-left:1px solid var(--line) }
-#tools { flex-wrap:wrap }
-#workspace button,#workspace select,#projectName { font:600 12px/1.25 system-ui,sans-serif; padding:7px; border-radius:6px; min-height:32px }
-#workspace nav button { background:transparent; color:#ccd4e3; border-color:transparent; justify-content:center }
-#workspace nav button:hover,#workspace #fileMenu[aria-expanded=true] { background:#252e3f }
-#workspace nav button[aria-pressed=true] { color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,#101621) }
-#workspace #groups button[aria-pressed=true] { box-shadow:inset 0 -2px var(--accent) }
-#workspace nav .future::after { content:'◌'; color:var(--muted) }
+[data-group="Compose"] { --accent:#94caff }
+[data-group="Harmony"] { --accent:var(--mint) }
+[data-group="Rhythm"] { --accent:#ffbe86 }
+[data-group="Sound"] { --accent:#c8acff }
+[data-group="Explore"] { --accent:#f7acc9 }
+#workspace { background:#11151e; font-size:12px; z-index:2; flex:none }
+#workspace nav,#brand,#tools,#actions,#groups,#workspace nav button {
+  display:flex; align-items:center; gap:5px; flex:none; white-space:nowrap
+}
+#workspace nav { box-sizing:border-box; height:40px; padding:0 8px; border-bottom:1px solid var(--line); flex-wrap:nowrap }
+#workspace svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; color:inherit }
+#brand { letter-spacing:-.3px; font-size:13px; margin-right:3px }
+#brand svg { color:var(--mint); stroke-width:2.6 }
+#workspace button,#workspace select,#projectName { font:600 12px/1.25 system-ui,sans-serif; padding:6px 8px; border-radius:5px; min-height:30px }
+#workspace nav button { background:transparent; color:#d2d9e6; border:0; justify-content:center }
+#workspace nav button:hover,#workspace nav button[aria-expanded=true] { background:#293143 }
+#workspace :focus-visible { outline:2px solid #ffd389; outline-offset:0 }
+#workspace nav button[aria-pressed=true],#workspace #workspaceMenu {
+  color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,#101621)
+}
+#workspaceMenu::after,#editorMenu::after { content:'▾'; color:var(--muted); margin-left:2px }
+#workspace #workspaceMenu { margin-left:4px }
+#tools:not(.popup),#single { border-left:1px solid var(--line); padding-left:6px; gap:2px }
+#tools:not(.popup) button[aria-pressed=true] { box-shadow:inset 0 -2px var(--accent) }
+#tools .future::after { content:'◌'; color:var(--muted) }
+#tools.popup .future::after { content:'Planned'; font-weight:400; margin-left:auto }
+#single { color:var(--accent) }
+#projectTitle { flex:1; min-width:0; padding-inline:5px; color:#c4ccdb; overflow:hidden; text-overflow:ellipsis; text-align:center }
+#dirty { color:#ffce80 }
 #workspace #panic { color:#ffaaa1 }
 #workspace #send { color:#092820; background:var(--mint) }
-#workspace #back { color:var(--mint); border-color:var(--line) }
-#identity { display:grid; flex:1; min-width:110px; padding-left:6px; line-height:1.35 }
-#identity>* { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 }
-#transferStatus { color:var(--muted); font-size:11px }
-#dirty { color:#ffce80 }
-#info { position:absolute; top:43px; left:8px; width:min(310px,96vw); background:#182031; border:1px solid #404a60; box-shadow:0 18px 42px #0009; padding:16px; display:grid; gap:6px; border-radius:10px; max-height:80dvh; overflow:auto; overflow-wrap:anywhere; z-index:3 }
+#workspace #back { color:var(--mint) }
+#actions:not(.popup) #preview span { display:none }
+#workspace nav .popup {
+  position:fixed; top:41px; left:4px; display:flex; flex-direction:column; align-items:stretch;
+  width:min(240px,100vw - 8px); max-height:calc(100dvh - 46px); overflow:auto;
+  padding:5px; background:#191f2b; border:1px solid #404a60; box-shadow:0 14px 34px #0008;
+  gap:2px; border-radius:8px; z-index:3; white-space:normal; overflow-wrap:anywhere
+}
+#workspace nav .popup button { justify-content:flex-start; gap:9px; min-height:36px }
+#groups svg,#groups small { color:var(--accent) }
+#groups small { margin-left:auto; font-size:12px; font-weight:400 }
+#workspace nav #info { width:min(310px,100vw - 8px); padding:14px; gap:5px }
 #info select,#projectName { background:#101621; color:inherit; border:1px solid var(--line); width:100% }
 #projectName { margin-top:5px }
-#info small { color:var(--muted) }
+#info small,#detailStatus { color:var(--muted) }
 #info strong { margin:6px 0 }
+#transferStatus { position:fixed; right:8px; top:46px; max-width:calc(100vw - 16px); background:#212c40; padding:7px 12px; border-radius:6px; pointer-events:none; overflow-wrap:anywhere }
 #approval { padding:8px; background:#20233b; max-height:28dvh; overflow:auto }
 #planned { margin:auto; text-align:center; padding:24px; overflow:auto }
 #planned small { color:var(--accent); text-transform:uppercase; letter-spacing:.14em }
@@ -40,30 +57,28 @@
 #editors { flex:1; min-height:0; position:relative }
 #editors iframe { width:100%; height:100%; border:0; display:block; position:absolute; inset:0 }
 #workspace.busy :is(button:not(#panic),select,label) { pointer-events:none; opacity:.6 }
-.expanded #workspace nav>:is(#brand,#groups,#tools,#projectTitle,#send,#back,#preview,#fileMenu) { display:none }
-.expanded #workspace nav { min-height:32px; padding-block:0 }
-@media(max-width:1410px) {
+.expanded #workspace nav>:not(#panic,#expand,#dirty) { display:none }
+.expanded #workspace nav { justify-content:flex-end; height:34px }
+@media(max-width:1100px) {
   #brand span { display:none }
 }
-@media(max-width:1270px) {
-  #groups span { display:none }
-}
-@media(max-width:990px) {
-  #tools { order:1; flex:1 0 50%; border:none; padding:0 }
-  #preview,#send,#back { order:2 }
-  #identity { flex-basis:calc(100% - 400px) }
-}
-@media(max-width:720px) {
-  #workspace nav { padding:4px; gap:2px }
-  #workspace nav button { padding:6px; font-size:11px }
-  #groups { padding:0; border:none }
-  #identity { order:1; flex-basis:100%; display:flex; gap:8px }
-  #projectTitle { max-width:45% }
-  #tools { order:2; flex:1 0 auto; max-width:100% }
-  #dirty { margin-left:auto }
-  .expanded #workspace #identity { order:0; flex:1 }
-}
-@media(max-width:370px) {
+@media(max-width:850px) {
   #brand { display:none }
-  #workspace nav button { padding:4px }
+  #workspace nav { padding:0 4px; gap:2px }
+  #workspace #workspaceMenu { margin:0 }
+}
+@media(max-width:719px) {
+  #workspace nav>button { min-width:36px; min-height:36px; padding:5px }
+  #workspace nav .popup button { min-height:40px }
+  .expanded #workspace nav { height:40px }
+}
+@media(max-width:560px) {
+  #workspaceMenu span { display:none }
+  #projectTitle { visibility:hidden; padding:0 }
+  #workspace nav { gap:1px }
+}
+@media(max-width:359px) {
+  #workspace nav>button { padding:3px; min-width:32px }
+  #workspaceMenu::after { display:none }
+  #single { font-size:12px; padding-left:3px }
 }

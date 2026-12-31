@@ -19,7 +19,7 @@ if (mode==='jsdom') {
   w.localStorage.setItem('tonnetz_composer_songs_v1','sentinel');
   const snapshot=()=>JSON.stringify([w.localStorage,w.sessionStorage]);
   const before=snapshot();
-  for (const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src'),'utf8'));
+  for (const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src').split('?')[0],'utf8'));
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
   $('reference').click();
   await settle();

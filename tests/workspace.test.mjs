@@ -16,6 +16,9 @@ test('workspace routes actual editor messages and retains two independent transf
   // jsdom has no HTTP listener or cross-window source attribution here.
   // Simulate browser transport only. Both application scripts run in full.
   editors.append=frame=>{
+    const key=new URL(w.document.querySelector('link[rel=stylesheet]').href).searchParams.get('v');
+    assert.ok(key);
+    assert.equal(new URL(frame.src).searchParams.get('v'),key);
     append(frame);
     const peer=frame.contentWindow;
     peer.focus=()=>{};
@@ -43,7 +46,7 @@ test('workspace routes actual editor messages and retains two independent transf
     await settle();
   }
   try {
-    for(const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src'),'utf8'));
+    for(const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src').split('?')[0],'utf8'));
     await settle();
     const cube=await frames[0];
     cube.click('#btnAddCurrent');
@@ -52,6 +55,47 @@ test('workspace routes actual editor messages and retains two independent transf
     const project=w.Harmonia.project;
     assert.equal(project.view.editor,'cube');
     const sourceId=project.view.documentId;
+    async function key(code,target=w.document,modifiers=true) {
+      target.dispatchEvent(new w.KeyboardEvent('keydown',{bubbles:true,cancelable:true,
+        code,key:code,ctrlKey:modifiers,shiftKey:modifiers}));
+      await settle();
+    }
+    await key('Digit6');
+    assert.ok(!byId('groups').hidden);
+    assert.equal(w.document.activeElement.id,'group-Harmony');
+    await key('ArrowDown',w.document.activeElement,false);
+    assert.equal(w.document.activeElement.id,'group-Rhythm');
+    await key('Escape',w.document.activeElement,false);
+    assert.equal(w.document.activeElement.id,'workspaceMenu');
+    await key('Digit1');
+    await key('Digit8');
+    assert.equal(project.view.editor,'tab');
+    await key('Digit7');
+    assert.equal(project.view.editor,'notation');
+    await key('Digit2');
+    await key('Digit9');
+    assert.ok(w.document.body.classList.contains('expanded'));
+    await key('Digit9');
+    assert.ok(!w.document.body.classList.contains('expanded'));
+    await key('Digit0');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(byId('transferStatus').textContent,'All editors stopped');
+    await click('fileMenu');
+    await key('Digit1',byId('projectName'));
+    assert.equal(project.view.editor,'cube');
+    await click('fileMenu');
+    w.innerWidth=390;
+    w.dispatchEvent(new w.Event('resize'));
+    assert.ok(byId('tools').hidden && !byId('editorMenu').hidden);
+    await click('editorMenu');
+    assert.ok(!byId('tools').hidden);
+    await click('cube');
+    assert.ok(byId('tools').hidden);
+    await click('more');
+    assert.ok(!byId('actions').hidden);
+    w.innerWidth=1440;
+    w.dispatchEvent(new w.Event('resize'));
+    assert.ok(!byId('tools').hidden && byId('editorMenu').hidden && byId('more').hidden);
     cube.click('#btnPlaySong');
     await click('group-Compose');
     assert.equal(project.view.editor,'notation');
