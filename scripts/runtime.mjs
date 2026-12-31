@@ -109,6 +109,42 @@ export function runtime(app) {
     replace('function playNativeFallback(midiArray, dur) {','function playNativeFallback(midiArray, dur, vel = null) {');
     replace('gain.gain.exponentialRampToValueAtTime(0.12, start + 0.02);','gain.gain.exponentialRampToValueAtTime(0.12 * (vel ? vel / 90 : 1), start + 0.02);');
     replace('const grooveEvents = buildGrooveEvents(notes, bassMidi, beats, state.groove);','const grooveEvents = hostGrooveEvents(step, notes, bassMidi, beats);');
+    // Exports (workspace, MusicXML, MIDI) render a hosted chord through its pattern, with a slash bass in the voicing.
+    replace(`      const baseMidi = voicedMidi || resolveStepSoundingMidi(step, null);
+      if (!Array.isArray(step.noteEventIds) || step.noteEventIds.length !== baseMidi.length) {
+        step.noteEventIds = baseMidi.map((_, vi) => \`ne_\${chordId}_\${vi}\`);
+      }`,`      const baseMidi = slashVoicing(step, voicedMidi || resolveStepSoundingMidi(step, null));
+      const hosted = hostedStepEvents(step, baseMidi, startTick, durTicks);
+      const voices = hosted || baseMidi.map(midi => ({ startTick, durationTicks: durTicks, midi, velocity: Number.isFinite(Number(opts.velocity)) ? Math.round(Number(opts.velocity)) : 88 }));
+      if (hosted || !Array.isArray(step.noteEventIds) || step.noteEventIds.length !== voices.length) {
+        step.noteEventIds = voices.map((_, vi) => \`ne_\${chordId}_\${vi}\`);
+      }`);
+    replace(`      return baseMidi.map((m, vi) => ({
+        id: step.noteEventIds[vi],
+        trackId: step.trackId || trackId,
+        sectionId: step.sectionId || secId,
+        chordId,
+        sourceChordId: chordId,
+        role,
+        origin,
+        startTick,
+        durationTicks: durTicks,
+        midi: Math.max(0, Math.min(127, Math.round(m))),
+        velocity: Number.isFinite(Number(opts.velocity)) ? Math.round(Number(opts.velocity)) : 88,`,`      return voices.map(({ startTick, durationTicks, midi: m, velocity }, vi) => ({
+        id: step.noteEventIds[vi],
+        trackId: step.trackId || trackId,
+        sectionId: step.sectionId || secId,
+        chordId,
+        sourceChordId: chordId,
+        role,
+        origin,
+        startTick,
+        durationTicks,
+        midi: Math.max(0, Math.min(127, Math.round(m))),
+        velocity,`);
+    // The chord-and-tab shortcut writes block chords; a hosted chord goes through the performance events instead.
+    replace('scopedSteps.every(s => !isStepAnalytical(s));','scopedSteps.every(s => !isStepAnalytical(s)) && !scopedSteps.some(hostedPattern);');
+    replace('            const baseMidi = voiced[idx].baseNotes;','            const baseMidi = slashVoicing(step, voiced[idx].baseNotes);');
     insert('step.beats = bVal === 1 ? 2 : (bVal === 2 ? 4 : 1);','        resizeOwnedNotes(step);');
     replace('    state.progression.splice(idx, 1);','    removeOwnedNotes([state.progression[idx]]);\n    state.progression.splice(idx, 1);');
     insert('pushHistory(`Clear ${SECTION_NAMES[state.activeSection]}`);','    removeOwnedNotes(state.progression);');

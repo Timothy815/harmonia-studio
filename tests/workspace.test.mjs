@@ -356,6 +356,27 @@ test('apply all shows the kept count',()=>strip(async({store,list,q,button,root}
   assert.match(root.querySelector('.pnote').textContent,new RegExp('^Applied to '+(list.length-2)+' chords · 1 locked chords kept$'));
 }));
 
+test('an as played chord cannot take a preset, paint or paste',()=>strip(async({store,list,q,button,root,view})=>{
+  const e=store.entry(list[0].id);
+  Object.assign(e,{asPlayed:true,locked:true});
+  view.refresh(list);
+  view.select(list[0].id);
+  const before=JSON.stringify(store.entry(list[0].id));
+  assert.ok(root.querySelector('.peditor').textContent.includes('As played'));
+  assert.ok(q('.peditor select')[0].disabled);
+  assert.ok(q('.pstep').length>0 && q('.pstep').every(b=>b.disabled));
+  assert.ok(q('.pacc-cell').every(b=>b.disabled));
+  assert.ok(q('[data-paint]').every(b=>b.disabled));
+  for(const t of ['Paste','Apply All','+ Save as…']) assert.ok(button(t).disabled,t);
+  assert.ok(q('.parrow').every(b=>b.disabled));
+  store.copy(list[1].id);
+  for(const b of q('.peditor button')) b.click();
+  q('.pstep')[0].dispatchEvent(new root.ownerDocument.defaultView.Event('pointerdown'));
+  assert.equal(JSON.stringify(store.entry(list[0].id)),before);
+  assert.ok(!button('Play chord').disabled);
+  assert.ok(!/\p{Extended_Pictographic}/u.test(root.textContent));
+}));
+
 test('collapsing hides the strip but keeps patterns',()=>strip(async({store,list,q,button,root})=>{
   q('.pstep')[0].click();
   const pattern=JSON.stringify(store.entry(list[0].id).pattern);

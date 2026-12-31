@@ -66,9 +66,10 @@
     const custom = id => store.library().some(p => p.id === id);
 
     // Painting a step or accent locks the chord; presets and grid changes keep the existing lock.
+    // An as-played chord keeps its recorded notes; the strip does not convert it.
     function edit(mutate, lock) {
       const e = entry();
-      if (!e) return;
+      if (!e || e.asPlayed) return;
       const p = clone(e.pattern);
       mutate(p);
       p.presetId = null; p.name = 'Custom';
@@ -77,13 +78,13 @@
     }
     function choose(pattern) {
       const e = entry();
-      if (!e || !pattern) return;
+      if (!e || e.asPlayed || !pattern) return;
       store.setPattern(selected, pattern, {lock: !e.asPlayed && e.locked});
       render();
     }
     function resize(change) {
       const e = entry();
-      if (!e) return;
+      if (!e || e.asPlayed) return;
       const p = H.patterns.resize(e.pattern, change);
       if (p.presetId === null) p.name = 'Custom';
       store.setPattern(selected, p, {lock: !e.asPlayed && e.locked});
@@ -97,6 +98,7 @@
         lock.setAttribute('aria-pressed', String(!!(e && e.locked)));
         lock.title = 'Protect this chord from Apply All';
         lock.onclick = ev => { ev.stopPropagation(); store.toggleLock(c.id); render(); };
+        if (e && e.asPlayed) { lock.disabled = true; lock.title = 'As played chords keep their recorded notes'; }
         const pick = el('button', {type: 'button', class: 'ppick'},
           el('b', {}, c.symbol || 'Chord ' + (i + 1)), el('small', {}, e ? nameOf(e) : ''));
         pick.onclick = () => select(c.id);
@@ -174,8 +176,9 @@
         ...chip(BARS, e.pattern.bars, v => resize({bars: Number(v)}), 'Length in bars'));
       const copy = button('Copy'), paste = button('Paste'), all = button('Apply All'), play = button('Play chord');
       copy.onclick = () => store.copy(selected);
-      paste.onclick = () => { store.paste(selected); render(); };
+      paste.onclick = () => { if (!entry()?.asPlayed) { store.paste(selected); render(); } };
       all.onclick = () => {
+        if (entry()?.asPlayed) return;
         const r = store.applyAll(selected);
         note = 'Applied to ' + r.applied + ' chords · ' + r.kept + ' locked chords kept';
         render();
@@ -199,7 +202,7 @@
         b.dataset.step = String(i);
         b.dataset.action = a;
         b.title = 'Step ' + (i + 1) + ' ' + a;
-        b.onpointerdown = () => { dragging = viaPointer = true; apply(i); };
+        b.onpointerdown = () => { if (e.asPlayed) return; dragging = viaPointer = true; apply(i); };
         b.onpointerenter = ev => { if (dragging && ev.buttons === 1) apply(i); };
         b.onclick = () => { if (!viaPointer) apply(i); };
         grid.append(b);
@@ -210,6 +213,10 @@
         acc.append(c);
       });
       editor.append(row1, row2, grid, acc, el('p', {class: 'pnote', role: 'status'}, note));
+      if (e.asPlayed) {
+        editor.querySelectorAll('button, select').forEach(x => { if (x !== play) x.disabled = true; });
+        row1.insertBefore(el('span', {class: 'pasplayed'}, 'As played'), row1.children[1]);
+      }
     }
 
     function render() { renderCards(); renderEditor(); }

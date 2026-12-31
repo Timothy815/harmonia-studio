@@ -35,12 +35,24 @@ test('first chord defaults to Whole Bar Ring', () => {
   assert.equal(s.entry('a').pattern.presetId, 'ballad-pad');
 });
 
-test('migration maps saved styles', () => {
+test('migration maps saved styles for a first chord', () => {
+  for (const [style, id] of [['waltz', 'h-waltz'], ['arp', 'h-arp-up'], ['block', 'ballad-pad']]) {
+    const s = PS.create({});
+    s.reconcile([ch('a', 0, {style})]);
+    assert.equal(s.entry('a').pattern.presetId, id);
+  }
+});
+
+test('a new chord clones the previous pattern before the editor style', () => {
   const s = PS.create({});
-  s.reconcile([ch('a', 0, {style: 'waltz'}), ch('b', 3840, {style: 'arp'}), ch('c', 7680, {style: 'block'})]);
-  assert.equal(s.entry('a').pattern.presetId, 'h-waltz');
-  assert.equal(s.entry('b').pattern.presetId, 'h-arp-up');
-  assert.equal(s.entry('c').pattern.presetId, 'ballad-pad');
+  s.reconcile([ch('a', 0, {style: 'waltz'})]);
+  const custom = P.preset('h-drive8');
+  custom.name = 'Edited';
+  s.setPattern('a', custom, {lock: false});
+  s.reconcile([ch('a', 0, {style: 'waltz'}), ch('b', 3840, {style: 'block'}), ch('c', 7680, {style: 'arp'})]);
+  assert.deepEqual(J(s.entry('b').pattern), J(custom));
+  assert.deepEqual(J(s.entry('c').pattern), J(custom));
+  assert.notEqual(s.entry('b').pattern, s.entry('a').pattern);
 });
 
 test('as played chords are locked and excluded from byChord', () => {

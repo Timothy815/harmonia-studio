@@ -26,8 +26,9 @@
       // Fall back to the head alone when storage is full.
       for(const list of [entries,entries.slice(0,1)]) try { storage?.setItem(key,JSON.stringify({entries:list})); return; } catch {}
     }
-    function publish(entry) {
-      entries=[{...entry,revision:(head()?.revision||0)+1,at:new Date().toISOString()},...entries].slice(0,LIMIT);
+    // replace drops the head it supersedes, so a run of pattern edits keeps one revision.
+    function publish(entry,replace=false) {
+      entries=[{...entry,revision:(head()?.revision||0)+1,at:new Date().toISOString()},...entries.slice(replace?1:0)].slice(0,LIMIT);
       for(const app in entries[0].natives) entries[0].natives[app].revision=entries[0].revision;
       save();
       return entries[0].revision;
@@ -40,7 +41,10 @@
         if(current) { current.natives[app]={revision:current.revision,snapshot}; save(); seenBy[app]=current.revision; }
         return {published:false,revision:current?.revision||0};
       }
-      const revision=publish({origin:app,mse,digest:value,natives:{[app]:{snapshot}}});
+      const music=d=>JSON.stringify(JSON.parse(d).slice(0,3));
+      const patternOnly=!!current && music(current.digest)===music(value);
+      const revision=publish({origin:app,mse,digest:value,natives:{[app]:{snapshot}},...(patternOnly?{patternOnly}:{})},
+        patternOnly && current.origin===app && !!current.patternOnly);
       seenBy[app]=revision;
       return {published:true,revision};
     }

@@ -134,6 +134,56 @@ try {
   assert.deepEqual(again.chords.map(c=>[c.startTick,c.pattern,c.locked,c.asPlayed]),before.chords.map(c=>[c.startTick,c.pattern,c.locked,c.asPlayed]),'reopened chord patterns and locks');
   assert.deepEqual(again.library,before.library,'reopened library');
   assert.equal(again.swing,30);
+  // A slash chord progression: both editors sound each slash bass inside the patterned voicing, and the
+  // workspace Export, MIDI and MusicXML from Tonnetz carry the pattern, not block chords.
+  page.on('dialog',d=>d.accept());
+  await go('tonnetz');
+  await frame().locator('#presetSelect').selectOption('lineCliche');
+  await frame().locator('#loadPresetBtn').click();
+  await page.waitForTimeout(1200);
+  const tonnetzExport=()=>frame().locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange());
+  const slashIds=(await tonnetzExport()).chords.map(c=>c.id);
+  assert.equal(slashIds.length,8);
+  for(let i=0;i<40&&!await page.evaluate(id=>!!Harmonia.patternStore.entry(id),slashIds[7]);i++) await page.waitForTimeout(250);
+  await page.evaluate(ids=>{
+    const S=Harmonia.patternStore, P=Harmonia.patterns;
+    ids.forEach((id,i)=>S.setPattern(id,P.preset(i%2?'campfire':'travis')));
+    S.swing=0;
+  },slashIds);
+  const linked=mse=>{
+    const index=new Map([...mse.chords].sort((a,b)=>a.startTick-b.startTick).map((c,i)=>[c.id,i]));
+    return mse.noteEvents.filter(n=>index.has(n.chordId)).map(n=>[index.get(n.chordId),n.startTick,n.durationTicks,n.midi,n.velocity])
+      .sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[3]-b[3]||a[2]-b[2]||a[4]-b[4]);
+  };
+  let tonnetzEvents=[];
+  for(let i=0;i<40;i++) {
+    tonnetzEvents=linked(await tonnetzExport());
+    if(tonnetzEvents.length>8*4) break;
+    await page.waitForTimeout(250);
+  }
+  assert.ok(tonnetzEvents.length>8*4,'Tonnetz workspace Export renders the patterns: '+tonnetzEvents.length);
+  const xml=await frame().locator('body').evaluate(()=>window.TonnetzFileExchange.exportMusicXmlString(null,'standard',{scope:'complete'}));
+  const firstPart=xml.slice(xml.indexOf('<part id='),xml.indexOf('</part>'));
+  const onsets=firstPart.split(/<note[ >]/).slice(1).filter(n=>n.includes('<pitch>')&&!n.startsWith('<chord/>')&&!n.includes('<tie type="stop"/>')).length;
+  assert.ok(onsets>8*2,'MusicXML notes follow the pattern: '+onsets+' onsets');
+  const slashMidi=await save('#exportMidiBtn');
+  const tonnetzChords=(await tonnetzExport()).chords.map(c=>c.resolvedMidiNotes);
+  await go('cube');
+  await frame().locator('body').evaluate(()=>{
+    for(const [id,v] of [['selPedalBass','off'],['selMelody','off']]) {
+      const el=document.getElementById(id); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  });
+  await page.waitForTimeout(500);
+  const cubeExport=await frame().locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance'));
+  assert.equal(cubeExport.chords.length,8);
+  assert.deepEqual(linked(cubeExport),tonnetzEvents,'Cube and Tonnetz workspace Export chord notes are identical');
+  assert.deepEqual(readMidi(await save('#btnExportMidi')),readMidi(slashMidi),'slash chord MIDI is identical');
+  // G/B, C/G, C/E: the slash bass is the lowest sounding note of its chord in both editors.
+  for(const [i,pc] of [[1,11],[3,7],[5,4]]) {
+    assert.equal(Math.min(...tonnetzEvents.filter(e=>e[0]===i).map(e=>e[3]))%12,pc,'chord '+i+' sounds its slash bass');
+    assert.equal(Math.min(...tonnetzChords[i])%12,pc,'chord '+i+' voicing holds its slash bass');
+  }
   assert.deepEqual(errors,[]);
   console.log('patterns-browser: ok ('+cubeNotes.length+' identical notes)');
 } finally {

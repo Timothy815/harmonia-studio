@@ -60,16 +60,35 @@
   }
   // The workspace's per-chord patterns replace the editor's own groove select.
   document.head.appendChild(Object.assign(document.createElement('style'),{textContent:'#grooveSelect,label[for="grooveSelect"]{display:none !important}'}));
-  function hostGrooveEvents(step, notes, bassMidi, beats) {
-    const pattern=step && hostPatterns?.enabled && hostPatterns.byChord[step.id];
-    if (!pattern || ownedNotes(step).length>0) return buildGrooveEvents(notes, bassMidi, beats, state.groove);
+  // A slash chord's bass is part of its voicing, so every editor and export sounds it the same way.
+  function slashVoicing(step, notes) {
+    const bass=step?.bassPc;
+    if (bass===null || bass===undefined || !notes?.length || mod12(bass)===mod12(step.root)) return notes;
+    const low=Math.min(...notes);
+    if (mod12(low)===mod12(bass)) return notes;
+    let b=pcToBassMidi(bass);
+    while (b>=low) b-=12;
+    return [b,...notes];
+  }
+  const hostedPattern=step=>step && hostPatterns?.enabled && hostPatterns.byChord[step.id] && ownedNotes(step).length===0 ? hostPatterns.byChord[step.id] : null;
+  function renderHosted(step, notes, startTick, durationTicks) {
     const sorted=[...new Set(notes)].sort((a,b)=>a-b);
-    const out=Harmonia.patterns.renderChord({startTick:0,durationTicks:Math.round(beats*960),midi:sorted},pattern,hostPatterns.swing)
+    return Harmonia.patterns.renderChord({startTick:0,durationTicks,midi:sorted},hostedPattern(step),hostPatterns.swing)
+      .map(e=>({...e,startTick:e.startTick+startTick}));
+  }
+  // Exports render a hosted chord through its pattern; null keeps the editor's block notes.
+  function hostedStepEvents(step, notes, startTick, durationTicks) {
+    return hostedPattern(step) && notes?.length ? renderHosted(step, notes, startTick, durationTicks) : null;
+  }
+  function hostGrooveEvents(step, notes, bassMidi, beats) {
+    if (!hostedPattern(step)) return buildGrooveEvents(notes, bassMidi, beats, state.groove);
+    const voiced=slashVoicing(step, notes);
+    const out=renderHosted(step, voiced, 0, Math.round(beats*960))
       .map(e=>({offsetBeats:e.startTick/960,durBeats:e.durationTicks/960,notes:[e.midi],vel:e.velocity,hosted:true}));
     // Like Cube's separate pedal-bass option, a held bass sounds only while Tonnetz's own pedal bass is on;
-    // a chord's slash bass or the normal root bass is not added under a pattern.
+    // the normal root bass is not added under a pattern.
     const pedal=state.pedalBassPc!==null && state.pedalBassPc!==undefined ? pcToBassMidi(state.pedalBassPc) : null;
-    if (pedal!==null && pedal!==sorted[0])
+    if (pedal!==null && pedal!==Math.min(...voiced))
       out.push({offsetBeats:0,durBeats:beats,notes:[pedal],vel:90,hosted:true});
     return out;
   }
@@ -90,8 +109,9 @@
       const out=[], ppq=TonnetzFileExchange.PPQ;
       let prev=null, cursor=0;
       for (const key of ['A','B','C']) for (const step of state.sections[key]||[]) {
-        const notes=resolveStepSoundingMidi(step,prev);
-        prev=notes;
+        const sounding=resolveStepSoundingMidi(step,prev);
+        prev=sounding;
+        const notes=slashVoicing(step,sounding);
         const dur=Math.max(1,Math.round(Number.isFinite(step.durationTicks)&&step.durationTicks>0?step.durationTicks:(step.beats||2)*ppq));
         const start=Number.isFinite(step.startTick)?step.startTick:cursor;
         cursor=start+dur;

@@ -164,3 +164,29 @@ test('leave publishes a pattern-only change',async()=>{
   assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:2});
   assert.equal(sync.head().mse.extensions.harmonia.patterns.chords[0].pattern.id,'y');
 });
+
+test('a run of pattern edits replaces its own head and keeps earlier revisions',async()=>{
+  let ext={v:1,chords:[{startTick:0,pattern:{id:'p0'}}]};
+  const sync=Harmonia.harmonySync.create({storage:store(),decorate:m=>withPatterns(m,ext)});
+  const cube=editor(mse([60])), tonnetz=editor(mse());
+  for(const r of [60,62,64]) { cube.set(mse([r])); await sync.leave('cube',cube.call); }
+  const musical=sync.history().map(h=>h.revision);
+  for(let i=1;i<=25;i++) {
+    ext={v:1,chords:[{startTick:0,pattern:{id:'p'+i}}]};
+    assert.equal((await sync.leave('cube',cube.call)).published,true);
+  }
+  const history=sync.history();
+  assert.equal(history.length,4);
+  assert.deepEqual(history.slice(1).map(h=>h.revision),musical);
+  assert.equal(sync.head().mse.extensions.harmonia.patterns.chords[0].pattern.id,'p25');
+  // Another editor still loads the replaced head.
+  assert.equal((await sync.enter('tonnetz',tonnetz.call)).loaded,'mse');
+  // A pattern edit from another app, or a musical edit, appends again.
+  ext={v:1,chords:[{startTick:0,pattern:{id:'t1'}}]};
+  tonnetz.set(mse([64]));
+  await sync.leave('tonnetz',tonnetz.call);
+  assert.equal(sync.history().length,5);
+  cube.set(mse([65]));
+  await sync.leave('cube',cube.call);
+  assert.equal(sync.history().length,6);
+});

@@ -29,7 +29,7 @@ Cross-workspace transfer stays an explicit **Send** that creates a new track or 
 
 ## Per-chord patterns
 
-Every chord in the shared progression carries one pattern (4/4, PPQ 960, even tick values so Tonnetz's 480 PPQ export is exact). Cube Dance and Tonnetz render the same events from `Harmonia.patterns.renderChord`, so playback and MIDI export agree. Patterns own only the chord voicing. Bass is a separate option in both editors: a patterned chord gets a held bass only while that editor's pedal bass is on, and neither editor adds a bass of its own under a pattern.
+Every chord in the shared progression carries one pattern (4/4, PPQ 960, even tick values so Tonnetz's 480 PPQ export is exact). Cube Dance and Tonnetz render the same events from `Harmonia.patterns.renderChord`, so playback and MIDI export agree. Patterns own only the chord voicing. Bass is a separate option in both editors: a patterned chord gets a held bass only while that editor's pedal bass is on, and neither editor adds a root bass of its own under a pattern. A slash chord's bass is part of its voicing (Tonnetz places it below the chord and sends it in `resolvedMidiNotes`), so both editors pattern it the same way. Tonnetz's workspace Export, MusicXML and MIDI exports render patterned chords through the pattern.
 
 How patterns travel:
 

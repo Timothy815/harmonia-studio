@@ -14,7 +14,7 @@
     const fresh = (chord, prev) => {
       if (chord.asPlayed) return {pattern: P().preset('ballad-pad'), locked: true, asPlayed: true};
       const id = chord.style && STYLE_PRESET[chord.style];
-      const pattern = id ? P().preset(id) : prev ? clone(prev.pattern) : P().preset('ballad-pad');
+      const pattern = prev ? clone(prev.pattern) : id ? P().preset(id) : P().preset('ballad-pad');
       return {pattern, locked: false, asPlayed: false};
     };
 
