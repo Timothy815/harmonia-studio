@@ -59,6 +59,19 @@ for(const app of ['cube','tonnetz']) test(app+' native audition and section tran
     assert.ok(probe.oscillators.some(osc=>osc.starts>0),
       'No native oscillator started: '+JSON.stringify({oscillators:probe.oscillators.length,status:h.call('harmonicStatus'),
         voices:h.w.__TONNETZ_PLAYBACK_DEBUG__?.activeVoiceHandles}));
+    const strip=app==='cube'?'#arrTrack':'#progStrip';
+    assert.equal(h.w.document.querySelector(strip).inert,false);
+    for(const chord of plan.mse.chords.slice(0,3)) {
+      const selector=strip+' [data-shared-chord-id="'+chord.id+'"]';
+      h.click(selector);
+      const auditioned=h.call('harmonicStatus');
+      assert.equal(auditioned.selection.chordId,chord.id);
+      assert.deepEqual(auditioned.events.map(n=>n.id),chord.noteEventIds);
+    }
+    const first=h.w.document.querySelector(strip+' [data-shared-chord-id]');
+    first.dispatchEvent(new h.w.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    assert.equal(h.call('harmonicStatus').selection.chordId,plan.mse.chords[0].id);
+    assert.equal(h.call('harmonicRead').revision,plan.revision);
     h.click(app==='cube'?'#btnPanic':'#panicBtn');
     assert.equal(h.call('harmonicStatus').playing,false);
     h.click(app==='cube'?'#btnPlaySec':'#playProgBtn');

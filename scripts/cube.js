@@ -6,6 +6,7 @@
     stop:()=>{stopPlayback(); AudioEngine.silence()},
     arm:()=>AudioEngine.unmute(),
     harmonicImport(mse) {
+      state.harmonicStrip=true;
       const pkg=parseImportedJson(mse,{allowEmptyShared:true});
       const result=commitImportTransaction(pkg,{recordUndo:false});
       if(!result.ok) throw Error(result.error);

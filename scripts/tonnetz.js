@@ -70,7 +70,10 @@
       if (!result.ok) throw Error('Tonnetz declined import');
       setTransposeMode('literal');
     },
-    harmonicImport:mse=>editor.commit(editor.parse(JSON.stringify(mse))),
+    harmonicImport(mse) {
+      state.harmonicStrip=true;
+      editor.commit(editor.parse(JSON.stringify(mse)));
+    },
     harmonicGeometry(id,chord) {
       const step=Object.values(state.sections).flat().find(s=>s.id===id);
       if(!step) return {available:false};

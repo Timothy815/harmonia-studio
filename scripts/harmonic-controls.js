@@ -117,8 +117,8 @@
     if(cube) bind('#btnApplyInvert',()=>request(()=>({type:'geometry',...editor.harmonicTransform(selected(),Number(document.getElementById('selInvertAxis').value))})));
     else bind('[data-td-op="P"],[data-td-op="L"],[data-td-op="R"]',el=>request(()=>({type:'geometry',...editor.harmonicTransform(selected(),el.dataset.tdOp)})));
     const localControls=cube
-      ? '#graphCanvas,[data-tab="create"],[data-tab="explore"],#selInvertAxis,#btnResetCam,#btnAutoOrbit,#btnToggleFaces,#selOverlay,#selInstrument,[data-view]'
-      : '#tonnetzCanvas,#transformDrawerBtn,#zoomInBtn,#zoomOutBtn';
+      ? '#arrTrack,#graphCanvas,[data-tab="create"],[data-tab="explore"],#selInvertAxis,#btnResetCam,#btnAutoOrbit,#btnToggleFaces,#selOverlay,#selInstrument,[data-view]'
+      : '#progStrip,#tonnetzCanvas,#transformDrawerBtn,#zoomInBtn,#zoomOutBtn';
     const allowed=new Set([disclosure,...handlers.keys(),...document.querySelectorAll(localControls)]);
     const paths=new Set();
     for(const element of allowed) for(let node=element;node!==document.body;node=node.parentElement) paths.add(node);
@@ -131,6 +131,13 @@
       for(const element of handlers.keys()) if('disabled' in element) element.disabled=false;
     };
     window.addEventListener('click',event=>{
+      const chord=event.target.closest?.('[data-shared-chord-id]');
+      if(chord) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        harmonic.pickChord(chord.dataset.sharedChordId);
+        return;
+      }
       for(let node=event.target;node&&node!==document.body;node=node.parentElement) {
         if(!handlers.has(node)) continue;
         event.preventDefault();
@@ -140,6 +147,15 @@
       }
     },true);
     window.addEventListener('keydown',event=>{
+      if(['Enter',' '].includes(event.key) && event.target.dataset?.sharedChordId) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const id=event.target.dataset.sharedChordId;
+        harmonic.pickChord(id);
+        [...document.querySelectorAll('[data-shared-chord-id]')]
+          .find(node=>node.dataset.sharedChordId===id)?.focus();
+        return;
+      }
       if(!(event.ctrlKey||event.metaKey)||event.altKey||
          event.target.matches?.('input,textarea,select,[contenteditable]')) return;
       const key=event.key.toLowerCase();
@@ -150,3 +166,12 @@
     },true);
   }
   let submitHarmonic=()=>{};
+  function markSharedChord(node,id) {
+    node.dataset.sharedChordId=id;
+    node.tabIndex=0;
+    node.draggable=false;
+    node.setAttribute('role','button');
+    node.setAttribute('aria-pressed',String(harmonic?.selection?.chordId===id));
+    node.title='Select and audition this chord';
+    for(const control of node.querySelectorAll('button,.prog-beats,[role="button"]')) control.inert=true;
+  }

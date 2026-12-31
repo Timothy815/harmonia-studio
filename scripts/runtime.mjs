@@ -20,6 +20,7 @@ export function runtime(app) {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
+    insert('      track.appendChild(chip);','      if (state.harmonicStrip) markSharedChord(chip,step.id);');
     insert('      const useInst = inst || state.instrument || \'piano\';',
       "      if (harmonic && useInst === 'piano') sampleBanks.piano=harmonicPianoBank();");
     insert('    async function preloadInstrument(inst) {',
@@ -56,6 +57,7 @@ export function runtime(app) {
     // Fetch Tone asynchronously. Existing native Web Audio fallback works offline.
     replace('<script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>','');
     replace('    loadSavedProgressions();\n    initAudioGraph();','    loadSavedProgressions();');
+    insert('      strip.appendChild(pill);','      if (state.harmonicStrip) markSharedChord(pill,step.id);');
     insert("  canvas.addEventListener('contextmenu', e => {\n    e.preventDefault();",
       '    if (harmonic?.plan.editing) return;');
     replace("    const hit = hitTestCanvas(sx, sy);\n\n    if (state.earActive && !state.earSolved) {",

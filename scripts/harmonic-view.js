@@ -90,6 +90,8 @@
         visual?.available?(visual.inferred?'Inferred geometry':'Native geometry'):'No native geometry'].filter(Boolean).join(' · '):
         'No chord selected';
       audition.disabled=!selected;
+      for(const item of document.querySelectorAll('[data-shared-chord-id]'))
+        item.setAttribute('aria-pressed',String(item.dataset.sharedChordId===selected?.id));
       harmonic.refreshControls?.();
       notifyHarmonic();
     };
@@ -144,6 +146,12 @@
       }
       const offset=notes.reduce((start,n)=>Math.min(start,n.attack),Infinity);
       playNotes(notes,offset,notes.reduce((end,n)=>Math.max(end,n.release),offset));
+    };
+    harmonic.pickChord=id=>{
+      const selected=mse.chords.find(c=>c.id===id);
+      if(!hostAudio.active || !selected) return;
+      harmonic.select({sectionId:selected.sectionId??'',chordId:id});
+      audition.onclick();
     };
     stop.onclick=()=>{hostAudio.stop();notifyHarmonic()};
     harmonic.select();
