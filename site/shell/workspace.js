@@ -11,12 +11,10 @@
       notice=setTimeout(()=>$('transferStatus').hidden=true,4500);
   }
   const destinations=[];
-  const sharedFrames=new Map(), selections=new Map(), saved=new Map(), cameras=new Map();
-  // Native editors until harmony-sync replaces shared views (NATIVE_SYNC.md).
-  const independentStartup=true;
-  let shared=null;
-  let source, destination, active, pending, sending, queuedEditor, busy=false;
-  const channels=()=>[source,...destinations,...sharedFrames.values()].filter(Boolean);
+  let source, linked, destination, active, pending, sending, queuedEditor, busy=false;
+  const channels=()=>[source,...destinations].filter(Boolean);
+  // Cube Dance and the linked Tonnetz share one progression; transferred copies stay independent.
+  const synced=c=>!!c && (c===source || c===linked);
   $('workspace').hidden=false;
   document.body.classList.add('hosted');
   main.hidden=true;
@@ -28,24 +26,10 @@
   }
 
   const {registry}=Harmonia;
-  const harmony=Harmonia.harmony;
-  const recoveryKey='harmonia.shared-session.v1';
-  let recovery, recoveryError, lastRecovery;
-  const recoveredRevisions=new Map();
-  try {
-    lastRecovery=sessionStorage.getItem(recoveryKey);
-    if(lastRecovery) {
-      const data=JSON.parse(lastRecovery);
-      if(data.version!==1 || typeof data.projectId!=='string' || !data.projectId ||
-         typeof data.title!=='string' || !Array.isArray(data.documents)) throw Error('Invalid recovery data');
-      const restored=harmony.store(data.projectId);
-      for(const doc of data.documents) restored.add(doc);
-      recovery={data,restored};
-    }
-  } catch(error) {recoveryError=error}
-  const project=Harmonia.project=Harmonia.createProject(undefined,recovery?.data);
-  const progressions=Harmonia.progressions=recovery?.restored??harmony.store(project.identity.id);
-  for(const doc of progressions.list()) recoveredRevisions.set(doc.id,doc.revision);
+  const project=Harmonia.project=Harmonia.createProject();
+  let storage;
+  try {storage=sessionStorage} catch {}
+  const sync=Harmonia.sync=Harmonia.harmonySync.create({storage});
   const icons={
     Compose:'M3 7h8M3 12h8M3 17h6M19 16V4l3 3M19 16a4 3 0 1 1-8 0 4 3 0 1 1 8 0',
     Harmony:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7 5l10 5',
@@ -64,7 +48,7 @@
       button.insertAdjacentHTML('beforeend','<small>Planned</small>');
       button.setAttribute('aria-label',group+' (planned)');
     }
-    button.onclick=()=>navigate(project.resume(group));
+    button.onclick=()=>navigate(project.resume(group),true);
     $('groups').append(button);
   }
   for(const tool of registry.tools) {
@@ -81,35 +65,17 @@
   $('projectName').value=project.identity.title;
   $('projectName').oninput=()=>{
     project.rename($('projectName').value);
-    saveRecovery();
     update();
   };
-  function saveRecovery() {
-    const indicator=$('recoveryStatus');
-    function recoveryWarning(message) {
-      if(indicator.textContent!==message) status(message);
-      indicator.textContent=message;
-    }
-    if(recoveryError) {
-      recoveryWarning('Could not read shared recovery. Download your progression to safeguard changes.');
-      return;
-    }
-    const documents=progressions.list();
-    // Keep the last shared selection even while exploring an independent editor.
-    const activeId=shared?.id ?? (progressions.read(recovery?.data.activeId)?.id||null);
-    const editor=shared && active?.sharedDocument ? active.app : recovery?.data.editor;
-    const snapshot={version:1,projectId:project.identity.id,title:project.identity.title,activeId,editor,documents};
-    try {
-      const encoded=JSON.stringify(snapshot);
-      if(encoded!==lastRecovery) sessionStorage.setItem(recoveryKey,encoded);
-      lastRecovery=encoded;
-      recovery={data:snapshot};
-      recoveredRevisions.clear();
-      for(const doc of documents) recoveredRevisions.set(doc.id,doc.revision);
-      indicator.textContent='Shared progressions saved for refresh in this tab.';
-    } catch {
-      recoveryWarning('Shared recovery could not be saved. Download your progression before refreshing.');
-    }
+  const names={cube:'Cube Dance',tonnetz:'Tonnetz',file:'file'};
+  function versions() {
+    const history=sync.history(), picker=$('versions');
+    const label=h=>'Revision '+h.revision+' · '+(names[h.origin]||h.origin)+' · '+new Date(h.at).toLocaleTimeString();
+    if(picker.length!==history.length || picker.options[0]?.value!==String(history[0]?.revision))
+      picker.replaceChildren(...history.map(h=>new Option(label(h),h.revision)));
+    picker.value=String(history[0]?.revision??'');
+    picker.disabled=history.length<2 || !synced(active);
+    $('recoveryStatus').textContent=history.length?label(history[0])+' · kept for refresh in this tab':'Nothing shared yet';
   }
   const triggers=['fileMenu','workspaceMenu','editorMenu','more'].map($);
   const panel=button=>$(button.getAttribute('aria-controls'));
@@ -120,7 +86,7 @@
     $('single').hidden=!single;
     $('single').textContent=single?registry.get(project.view.editor).label+(innerWidth<360?'':' · Planned'):'';
     $('editorMenu').hidden=single || innerWidth>=720;
-    $('more').hidden=group!=='Harmony' || innerWidth>=980 || !!shared && project.view?.editor!=='preview';
+    $('more').hidden=group!=='Harmony' || innerWidth>=980;
     for(const button of triggers) {
       const list=panel(button);
       const inline=button.hidden;
@@ -163,7 +129,7 @@
     if(document.body.classList.contains('expanded')) $('expand').click();
     dismiss();
     if(n===6) return menu($('workspaceMenu'),true);
-    if(n<=5) return navigate(project.resume(registry.groups[n-1]));
+    if(n<=5) return navigate(project.resume(registry.groups[n-1]),true);
     const tools=registry.tools.filter(t=>t.group===project.view?.group);
     if(tools.length<2) return;
     const i=tools.findIndex(t=>t.id===project.view.editor);
@@ -219,22 +185,20 @@
     const origin=active?.receipt?.transfer.source || (editor==='preview' && pending?.source);
     $('provenance').textContent=origin?'Cube Dance '+origin.version+' · '+origin.title+' · revision '+origin.revision:'';
     const s=active?.status;
-    $('current').textContent=s ? s.title+(active.sharedDocument?' · Shared view':'')+
-      (s.playing?' · Playing':'') : registry.get(editor)?.name || 'Exchange Preview';
+    $('current').textContent=s ? s.title+(s.playing?' · Playing':'') : registry.get(editor)?.name || 'Exchange Preview';
     document.title=$('current').textContent+' · '+project.identity.title+' · Harmonia Studio';
-    const dirty=[...channels().filter(c=>c.status.dirty).map(c=>c.status.title),
-      ...progressions.list().filter(isUnsaved).map(d=>d.title)];
+    const dirty=channels().filter(c=>c.status.dirty).map(c=>c.status.title);
     $('dirty').textContent=dirty.length?'●':'';
     $('dirty').hidden=!$('dirty').textContent;
     $('dirty').title=dirty.map(title=>'Unsaved · '+title).join('\n');
     $('dirty').setAttribute('aria-label',$('dirty').title);
     $('preview').setAttribute('aria-pressed',String(editor==='preview'));
-    $('preview').hidden=group!=='Harmony'||!!shared;
-    $('send').hidden=editor!=='cube' || !source || !!active?.sharedDocument;
-    $('back').hidden=editor!=='preview'&&(!!shared||editor!=='tonnetz');
-    $('fileSend').hidden=active?.app!=='cube'||!!active?.sharedDocument;
+    $('preview').hidden=group!=='Harmony';
+    $('send').hidden=editor!=='cube' || !source;
+    $('back').hidden=editor!=='preview'&&editor!=='tonnetz';
+    $('fileSend').hidden=active?.app!=='cube';
     $('documents').hidden=destinations.length<2;
-    $('native').hidden=$('export').hidden=!active || !!active.sharedDocument;
+    $('native').hidden=$('export').hidden=!active;
     $('original').hidden=!active?.receipt;
     $('revision').hidden=!active?.receipt?.transfer.source;
     $('approval').hidden=editor!=='preview' || !pending;
@@ -243,14 +207,7 @@
       $('documents').options[i].textContent=(i+1)+' · '+d.status.title+(d.status.dirty?' *':'');
     });
     $('documents').selectedIndex=destinations.indexOf(destination);
-    const picker=$('progressions');
-    const docs=progressions.list();
-    if(docs.length+1!==picker.length || docs.some((d,i)=>picker.options[i+1]?.text!==d.title))
-      picker.replaceChildren(new Option('Independent documents',''),...docs.map(d=>new Option(d.title,d.id)));
-    picker.value=shared?.id??'';
-    $('captureHarmony').disabled=!active || !!active.sharedDocument;
-    for(const id of ['renameHarmony','duplicateHarmony','removeHarmony','saveHarmony','copyHarmony'])
-      $(id).disabled=!shared;
+    versions();
   }
   async function run(action) {
     if(busy) return;
@@ -265,12 +222,11 @@
       main.inert=false;
       $('editors').inert=false;
       $('workspace').classList.remove('busy');
-      saveRecovery();
       update();
       if(queuedEditor) {
-        const editor=queuedEditor;
+        const [editor,resume]=queuedEditor;
         queuedEditor=null;
-        navigate(editor);
+        navigate(editor,resume);
       }
     }
   }
@@ -278,24 +234,15 @@
     if(active===channel && project.view?.editor===id) return;
     const previous=active;
     if(previous) {
-      if(previous.sharedDocument) {
-        const {selection,camera}=await previous.call('harmonicStatus');
-        if(selection) selections.set(previous.sharedDocument.id,selection);
-        cameras.set(previous.app,camera);
-      }
       previous.status=await previous.call('deactivate');
+      if(synced(previous)) await sync.leave(previous.app,previous.call);
     }
     try {
       if(channel) {
-        const selection=channel.nextSelection||selections.get(channel.sharedDocument?.id);
-        if(selection) await channel.call('harmonicSelect',{selection});
-        if(channel.sharedDocument && !channel.cameraRestored && cameras.has(channel.app)) {
-          await channel.call('harmonicCamera',{camera:cameras.get(channel.app)});
-          channel.cameraRestored=true;
-        }
+        if(synced(channel)) await sync.enter(channel.app,channel.call);
         channel.status=await channel.call('activate');
       }
-      project.select(id,channel?.documentId,channel?.sharedDocument);
+      project.select(id,channel?.documentId);
     } catch(error) {
       if(channel) await channel.call('deactivate').catch(()=>{});
       if(previous) previous.status=await previous.call('activate');
@@ -312,12 +259,12 @@
       // Hidden candidate canvases need one visible layout pass.
       active.frame.contentWindow.dispatchEvent(new active.frame.contentWindow.Event('resize'));
     }
-    status(active?.sharedDocument?'Shared progression':id==='preview'?(pending?.failures.length?'Blocked · '+pending.failures.join(', '):'Exchange Preview · independent copy'):
+    status(synced(active)?'Shared progression · revision '+(sync.head()?.revision||0):id==='preview'?(pending?.failures.length?'Blocked · '+pending.failures.join(', '):'Exchange Preview · independent copy'):
       active?(pending?'Preview pending':'Independent · session only'):'Planned · standalone only');
     update();
   }
   async function open(app) {
-    const channel=Harmonia.connect(app,$('editors'),update,receiveIntent);
+    const channel=Harmonia.connect(app,$('editors'),update);
     try {
       await channel.ready;
       channel.frame.contentWindow.addEventListener('keydown',shortcut,true);
@@ -374,7 +321,6 @@
     keep(candidate);
     Harmonia.preview.reset('Transfer completed. The original remains independent.');
     await show(candidate);
-    leaveShared();
     status('Committed and verified · '+verified.sections+' sections · '+verified.chords+' chords · '+verified.notes+' notes');
   }
   async function download(kind) {
@@ -395,154 +341,57 @@
     setTimeout(()=>URL.revokeObjectURL(url),30000);
     status('Download requested · verify the file before closing');
   }
-  async function navigateTo(id,doc=shared) {
-      if(doc && ['cube','tonnetz'].includes(id)) {
-        await showShared(id,doc);
-        return;
-      }
+  // The Tonnetz tab opens the linked editor; resuming a workspace returns to the last Tonnetz shown.
+  async function navigateTo(id,resume) {
       if(id==='cube' && !source) {
         source=await open('cube');
         source.documentId=project.register('cube');
       }
-      if(id==='tonnetz' && !destination) keep(await open('tonnetz'));
+      if(id==='tonnetz' && !(resume && destination)) {
+        if(!linked) keep(linked=await open('tonnetz'));
+        destination=linked;
+      }
       await show(id==='cube'?source:id==='tonnetz'?destination:null,id);
   }
-  function navigate(id) {
+  function navigate(id,resume=false) {
     if(busy) {
-      queuedEditor=id;
+      queuedEditor=[id,resume];
       return;
     }
-    return run(()=>navigateTo(id));
+    return run(()=>navigateTo(id,resume));
   }
-  async function showShared(app,doc,nextSelection,current=()=>progressions.read(doc.id)) {
-    const cached=sharedFrames.get(app);
-    if(cached?.sharedDocument===doc) {
-      await show(cached);
-      return;
-    }
-    const candidate=await open(app);
-    const adapter=harmony.adapter(app);
-    await adapter.stage(candidate,doc,current,true);
-    candidate.documentId=doc.id;
-    candidate.sharedDocument=doc;
-    candidate.nextSelection=nextSelection;
-    try {await show(candidate)}
-    catch(e) {candidate.dispose();throw e}
-    delete candidate.nextSelection;
-    for(const [id,frame] of sharedFrames) {
-      if(frame.sharedDocument!==doc) {
-        frame.dispose();
-        sharedFrames.delete(id);
-      }
-    }
-    sharedFrames.set(app,candidate);
-  }
-  function receiveIntent(channel,message) {
-    if(channel!==active||!shared||message?.id!==shared.id||!channel.sharedDocument) return;
-    run(async()=>{
-      const previous=shared;
-      const change=message.intent;
-      const prepared=progressions.prepare({id:previous.id,baseRevision:message.baseRevision,
-        transaction:crypto.randomUUID(),editor:channel.app,change});
-      const {next}=prepared;
-      const added=change.type==='insert'?next.music.chords.find(c=>!previous.music.chords.some(p=>p.id===c.id)):null;
-      const section=change.type==='sectionAdd'?next.music.sections.at(-1):null;
-      const selection=added||section?{sectionId:added?.sectionId||section?.id||'',chordId:added?.id??null}:null;
-      await showShared(channel.app,next,selection,()=>progressions.read(previous.id)===previous?next:null);
-      shared=progressions.publish(prepared);
+  // A File-menu change to the head: keep the active editor's edits as a revision first.
+  function revise(change) {
+    return run(async()=>{
+      if(!synced(active)) throw Error('Open Cube Dance or Tonnetz first');
+      await sync.leave(active.app,active.call);
+      await change(active);
     });
   }
-  function isUnsaved(doc) {
-    return recoveredRevisions.get(doc.id)!==doc.revision && saved.get(doc.id)!==doc.revision &&
-      !(doc.revision===0 && doc.source.provenance?.draft);
-  }
-  function harmonicEditor() {
-    return ['cube','tonnetz'].includes(project.view?.editor)?project.view.editor:'cube';
-  }
-  function leaveShared() {
-    shared=null;
-    for(const frame of sharedFrames.values()) frame.dispose();
-    sharedFrames.clear();
-  }
-  async function selectHarmony(doc) {
-    await navigateTo(harmonicEditor(),doc);
-    shared=doc;
-    if(!doc) leaveShared();
-  }
-  async function addHarmony(doc) {
-    const added=progressions.add(doc);
-    try {await selectHarmony(added)}
-    catch(e) {progressions.remove(added.id);throw e}
-  }
-  $('progressions').onchange=()=>run(()=>selectHarmony(progressions.read($('progressions').value)||null));
-  $('referenceHarmony').onclick=()=>run(()=>addHarmony(harmony.create(project.identity.id,Harmonia.cube.reference(),{app:'cube',reference:true})));
-  function blankProgression(name,draft=false) {
-    const mse=Harmonia.cube.reference();
-    for(const key of ['chords','noteEvents','tracks','markers','automation','keySignatureMap']) mse[key]=[];
-    mse.sections=[{id:crypto.randomUUID(),name:'Section A',key:'A',startTick:0,durationTicks:0}];
-    mse.metadata={title:name,ticksPerQuarter:960,totalDurationTicks:0,bpm:84};
-    mse.extensions={};
-    return harmony.create(project.identity.id,mse,{draft});
-  }
-  $('emptyHarmony').onclick=()=>run(()=>{
-    const name=window.prompt('Progression name','New progression')?.trim();
-    if(!name) return;
-    return addHarmony(blankProgression(name));
-  });
-  $('captureHarmony').onclick=()=>run(async()=>{
-    if(!active || active.sharedDocument) return;
-    await addHarmony(await harmony.adapter(active.app).read(active,project.identity.id));
-  });
-  $('renameHarmony').onclick=()=>run(async()=>{
-    const title=window.prompt('Progression title',shared.title)?.trim();
-    if(!title || title===shared.title) return;
-    const previous=shared;
-    const prepared=progressions.prepare({id:shared.id,baseRevision:shared.revision,transaction:crypto.randomUUID(),
-      editor:'workspace',change:{type:'rename',title}});
-    await showShared(harmonicEditor(),prepared.next,null,
-      ()=>progressions.read(previous.id)===previous?prepared.next:null);
-    shared=progressions.publish(prepared);
-  });
-  $('duplicateHarmony').onclick=()=>run(()=>addHarmony(harmony.duplicate(shared)));
-  $('removeHarmony').onclick=()=>run(async()=>{
-    const doc=shared;
-    if(!window.confirm('Remove “'+doc.title+'” from this session?')) return;
-    await selectHarmony(null);
-    progressions.remove(doc.id);
-    selections.delete(doc.id);
-    saved.delete(doc.id);
-  });
-  $('saveHarmony').onclick=()=>run(()=>{
-    saveFile(JSON.stringify(shared,null,2),shared.title,'harmonic-v1');
-    saved.set(shared.id,shared.revision);
+  $('versions').onchange=()=>revise(c=>sync.restore(Number($('versions').value),c.app,c.call));
+  $('saveHarmony').onclick=()=>run(async()=>{
+    if(synced(active)) await sync.leave(active.app,active.call);
+    if(!sync.head()) throw Error('No shared progression yet');
+    saveFile(JSON.stringify({format:'harmonia-harmony/1',head:sync.head(),history:sync.history()},null,2),project.identity.title,'harmony');
   });
   $('openHarmony').onclick=()=>$('harmonyFile').click();
-  $('harmonyFile').onchange=()=>run(async()=>{
+  $('harmonyFile').onchange=()=>{
     const file=$('harmonyFile').files[0];
     $('harmonyFile').value='';
     if(!file) return;
-    if(file.size>32*1024*1024) throw Error('Shared file exceeds 32 MiB');
-    const doc=progressions.reopen(JSON.parse(await file.text()));
-    try {await selectHarmony(doc)}
-    catch(e) {progressions.remove(doc.id);throw e}
-  });
-  $('copyHarmony').onclick=()=>run(async()=>{
-    const transfer={transaction:crypto.randomUUID(),bytes:new TextEncoder().encode(JSON.stringify(harmony.exchange(shared)))};
-    const candidate=await open('tonnetz');
-    const {verified,snapshot}=await Harmonia.transfer.stage(candidate,transfer);
-    candidate.receipt={transfer,verified,snapshot};
-    keep(candidate);
-    await show(candidate);
-    leaveShared();
-    status('Independent Tonnetz copy · shared source retained');
-  });
+    revise(async c=>{
+      if(file.size>32*1024*1024) throw Error('Shared file exceeds 32 MiB');
+      const data=JSON.parse(await file.text());
+      if(data?.format!=='harmonia-harmony/1' || !data.head?.mse) throw Error('Not a Harmonia shared progression');
+      await sync.adopt(data.head.mse,c.app,c.call);
+    });
+  };
   $('resume').onclick=$('back').onclick=()=>navigate('cube');
   $('preview').onclick=()=>navigate('preview');
   $('documents').onchange=()=>run(async()=>{
     menu();
     destination=destinations[$('documents').selectedIndex];
     await show(destination);
-    leaveShared();
   });
   $('send').onclick=()=>run(send);
   $('fileSend').onclick=$('send').onclick;
@@ -573,7 +422,7 @@
     active?.call('activate').catch(e=>status(e.message));
   };
   window.addEventListener('beforeunload',event=>{
-    if(pending || channels().some(c=>c.status.dirty) || progressions.list().some(isUnsaved)) {
+    if(pending || channels().some(c=>c.status.dirty)) {
       event.preventDefault();
       event.returnValue=true;
     }
@@ -583,12 +432,5 @@
   });
   update();
   status('Starting Cube Dance…');
-  if(independentStartup) navigate('cube');
-  else run(async()=>{
-    const restored=progressions.read(recovery?.data.activeId)??progressions.list()[0];
-    if(!restored) return addHarmony(blankProgression('Main Progression',true));
-    const preferred=recovery?.data.editor==='tonnetz'?'tonnetz':'cube';
-    await showShared(preferred,restored);
-    shared=restored;
-  });
+  navigate('cube');
 })();

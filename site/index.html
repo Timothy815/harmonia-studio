@@ -6,22 +6,20 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self'; img-src 'self' data:; connect-src https://tonejs.github.io/audio/salamander/; base-uri 'none'; form-action 'none'">
 <title>Musical Exchange Preview · Harmonia Studio</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./studio.css?v=8962feeb3ea693c8">
-<link rel="stylesheet" href="./shell/workspace.css?v=8962feeb3ea693c8">
-<script defer src="./shared/exchange/session.js?v=8962feeb3ea693c8"></script>
-<script defer src="./adapters/cube-runtime.js?v=8962feeb3ea693c8"></script>
-<script defer src="./adapters/tonnetz-runtime.js?v=8962feeb3ea693c8"></script>
-<script defer src="./adapters/route.js?v=8962feeb3ea693c8"></script>
-<script defer src="./shared/exchange/validate.js?v=8962feeb3ea693c8"></script>
-<script defer src="./shared/exchange/compare.js?v=8962feeb3ea693c8"></script>
-<script defer src="./preview.js?v=8962feeb3ea693c8"></script>
-<script src="./shell/transfer.js?v=8962feeb3ea693c8" defer></script>
-<script src="./shell/registry.js?v=8962feeb3ea693c8" defer></script>
-<script src="./shell/harmonic-edits.js?v=8962feeb3ea693c8" defer></script>
-<script src="./shell/harmony.js?v=8962feeb3ea693c8" defer></script>
-<script src="./shell/channel.js?v=8962feeb3ea693c8" defer></script>
-<script src="./shell/piano.js?v=8962feeb3ea693c8" defer></script>
-<script src="./shell/workspace.js?v=8962feeb3ea693c8" defer></script>
+<link rel="stylesheet" href="./studio.css?v=01299df90a2eb646">
+<link rel="stylesheet" href="./shell/workspace.css?v=01299df90a2eb646">
+<script defer src="./shared/exchange/session.js?v=01299df90a2eb646"></script>
+<script defer src="./adapters/cube-runtime.js?v=01299df90a2eb646"></script>
+<script defer src="./adapters/tonnetz-runtime.js?v=01299df90a2eb646"></script>
+<script defer src="./adapters/route.js?v=01299df90a2eb646"></script>
+<script defer src="./shared/exchange/validate.js?v=01299df90a2eb646"></script>
+<script defer src="./shared/exchange/compare.js?v=01299df90a2eb646"></script>
+<script defer src="./preview.js?v=01299df90a2eb646"></script>
+<script src="./shell/transfer.js?v=01299df90a2eb646" defer></script>
+<script src="./shell/registry.js?v=01299df90a2eb646" defer></script>
+<script src="./shell/channel.js?v=01299df90a2eb646" defer></script>
+<script src="./shell/harmony-sync.js?v=01299df90a2eb646" defer></script>
+<script src="./shell/workspace.js?v=01299df90a2eb646" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -45,21 +43,14 @@
 <button id="original" hidden>Original MSE</button>
 <button id="revision" hidden>Source snapshot</button>
 <details id="harmonyFiles">
-<summary>Shared progressions</summary>
-<label>Progression <select id="progressions"><option value="">Independent documents</option></select></label>
+<summary>Shared progression</summary>
+<label>Previous versions <select id="versions"></select></label>
 <div class="bar harmonic-actions">
-<button id="captureHarmony">Create from editor</button>
-<button id="referenceHarmony">Open shared reference</button>
-<button id="emptyHarmony">New empty</button>
-<button id="renameHarmony">Rename</button>
-<button id="duplicateHarmony">Duplicate</button>
-<button id="removeHarmony">Remove</button>
 <button id="saveHarmony">Download shared</button>
-<button id="openHarmony">Open shared file</button>
-<button id="copyHarmony">Open editable Tonnetz copy</button>
+<button id="openHarmony">Load shared</button>
 </div>
 <input id="harmonyFile" type="file" accept=".json,application/json" hidden>
-<p>Shared edits follow the progression across editors. Save a shared file for recovery.</p>
+<p>Cube Dance and Tonnetz share this progression. Each switch keeps a revision.</p>
 <p id="recoveryStatus" role="status"></p>
 </details>
 <button id="fileSend">Send independent copy to Tonnetz</button>

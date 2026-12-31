@@ -44,6 +44,18 @@ test('enter loads mse into the other app',async()=>{
   assert.equal(sync.seen('tonnetz'),1);
 });
 
+test('an editor re-rendering the loaded head does not publish',async()=>{
+  const sync=create(), cube=editor(mse([60])), tonnetz=editor(mse());
+  await sync.leave('cube',cube.call);
+  const rendered=mse([60]);
+  rendered.noteEvents[0].velocity=64;
+  tonnetz.set(rendered);
+  await sync.enter('tonnetz',tonnetz.call);
+  assert.deepEqual(await sync.leave('tonnetz',tonnetz.call),{published:false,revision:1});
+  rendered.noteEvents[0].midi=61;
+  assert.equal((await sync.leave('tonnetz',tonnetz.call)).published,true);
+});
+
 test('enter skips an app that saw the head',async()=>{
   const sync=create(), cube=editor(mse([60]));
   await sync.leave('cube',cube.call);
@@ -76,6 +88,14 @@ test('history keeps 20 revisions and restore republishes one',async()=>{
   const fresh=editor(mse());
   assert.equal((await sync.enter('cube',fresh.call)).loaded,'native');
   await assert.rejects(sync.restore(1,'cube',cube.call),/Unknown revision 1/);
+});
+
+test('adopt publishes a file progression and loads it',async()=>{
+  const sync=create(), cube=editor(mse([60]));
+  await sync.leave('cube',cube.call);
+  assert.deepEqual(await sync.adopt(mse([50]),'cube',cube.call),{loaded:'mse',revision:2});
+  assert.equal(cube.imports[0].chords[0].resolvedMidiNotes[0],50);
+  assert.equal(sync.head().origin,'file');
 });
 
 test('state survives a new instance on the same storage',async()=>{

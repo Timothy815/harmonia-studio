@@ -27,7 +27,8 @@
     async function leave(app,call) {
       const mse=await call('export'), snapshot=await call('snapshot'), value=digest(mse), current=head();
       const empty=!mse?.chords?.length && !mse?.noteEvents?.length;
-      if(current ? current.digest===value : empty) {
+      // An editor's own rendering of the head it loaded is not a change.
+      if(current ? current.digest===value || current.loaded?.[app]===value : empty) {
         if(current) { current.natives[app]={revision:current.revision,snapshot}; save(); seenBy[app]=current.revision; }
         return {published:false,revision:current?.revision||0};
       }
@@ -40,6 +41,7 @@
       if(!current || seenBy[app]===current.revision) return {loaded:'none',revision:current?.revision||0};
       const native=current.natives[app]?.revision===current.revision;
       await call('importHarmony',{text:JSON.stringify(native?current.natives[app].snapshot:current.mse)});
+      current.loaded={...current.loaded,[app]:digest(await call('export'))};
       seenBy[app]=current.revision;
       save();
       return {loaded:native?'native':'mse',revision:current.revision};
@@ -50,7 +52,12 @@
       publish(structuredClone({origin:entry.origin,mse:entry.mse,digest:entry.digest,natives:entry.natives}));
       return enter(app,call);
     }
-    return {digest,leave,enter,restore,head,seen:app=>seenBy[app],
+    // A progression from a shared file becomes the next revision.
+    async function adopt(mse,app,call) {
+      publish({origin:'file',mse,digest:digest(mse),natives:{}});
+      return enter(app,call);
+    }
+    return {digest,leave,enter,restore,adopt,head,seen:app=>seenBy[app],
       history:()=>entries.map(({revision,origin,at})=>({revision,origin,at}))};
   }
   Harmonia.harmonySync={create};
