@@ -139,7 +139,7 @@ try {
   page.on('dialog',d=>d.accept());
   await go('tonnetz');
   await frame().locator('#presetSelect').selectOption('lineCliche');
-  await frame().locator('#loadPresetBtn').click();
+  await frame().locator('#loadPresetBtn').dispatchEvent('click');
   await page.waitForTimeout(1200);
   const tonnetzExport=()=>frame().locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange());
   const slashIds=(await tonnetzExport()).chords.map(c=>c.id);

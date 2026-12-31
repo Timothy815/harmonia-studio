@@ -23,7 +23,7 @@ try {
   const sources=()=>frame().locator('body').evaluate(()=>window.startedAudioSources);
   const play=async selector=>{
     const before=await sources();
-    await frame().locator(selector).click();
+    await frame().locator(selector).dispatchEvent('click');
     for(let i=0;i<30&&await sources()<=before;i++) await page.waitForTimeout(200);
     assert.ok(await sources()>before,'native play schedules audio: '+selector);
   };
@@ -35,7 +35,7 @@ try {
   const chords=initial+4;
   assert.equal(await cubeChords(),chords);
   await play('#btnPlaySong');
-  await frame().locator('#btnStopPlay').click();
+  await frame().locator('#btnStopPlay').dispatchEvent('click');
   await go('tonnetz');
   assert.deepEqual(await head(),{revision:1,origin:'cube',chords});
   assert.equal(await frame().locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange().chords.length),chords);

@@ -103,9 +103,27 @@ try {
   // setPatterns during playback does not throw.
   await page.click('#cube');
   await page.locator('#patterns .pstep').first().waitFor();
+  // The open drawer covers the bottom of the editor without resizing it.
+  const rect=()=>page.locator('#editors iframe:not([hidden])').evaluate(f=>{const r=f.getBoundingClientRect();return [r.x,r.y,r.width,r.height]});
+  const headBox=()=>page.locator('#patterns .phead').boundingBox();
+  assert.equal(await page.locator('.ptoggle').getAttribute('aria-expanded'),'true');
+  const openRect=await rect(), openHead=await headBox();
+  assert.ok(await page.locator('#patterns .pbody').isVisible());
+  assert.ok(await page.evaluate(()=>{
+    const b=document.querySelector('#patterns .pbody').getBoundingClientRect();
+    const hit=document.elementFromPoint(b.x+b.width/2,b.y+Math.min(b.height-2,b.height/2));
+    return !!hit && !!hit.closest('#patterns .pbody') && b.bottom<=document.querySelector('#patterns').getBoundingClientRect().top+1;
+  }),'expanded drawer is visible, on top, and sits above the head bar');
+  await page.click('.ptoggle');
+  assert.ok(!await page.locator('#patterns .pbody').isVisible());
+  assert.deepEqual(await rect(),openRect,'editor iframe rect is identical collapsed and expanded');
+  assert.deepEqual(await headBox(),openHead,'head bar does not move');
+  await page.click('.ptoggle');
+  assert.ok(await page.locator('#patterns .pbody').isVisible());
   const consoleErrors=[];
   page.on('console',m=>{if(m.type()==='error') consoleErrors.push(m.text())});
-  await cube.locator('#btnPlaySong').click();
+  // The open drawer covers Cube's transport row, so start playback through the DOM.
+  await cube.locator('#btnPlaySong').evaluate(b=>b.click());
   await page.locator('#patterns .pstep').first().click();
   await page.waitForTimeout(500);
   await page.locator('#patterns .pstep').nth(2).click();
