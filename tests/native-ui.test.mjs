@@ -31,3 +31,17 @@ for(const app of ['cube','tonnetz']) {
       assert.ok(!html.includes(name),name);
   });
 }
+
+test('cube Close buttons close their dialogs',async()=>{
+  const editor=await host('cube'), d=editor.w.document;
+  editor.call('activate');
+  const buttons=[...d.querySelectorAll('[data-close]')];
+  assert.ok(buttons.length>=5);
+  for(const b of buttons) {
+    const modal=d.getElementById(b.dataset.close);
+    modal.classList.add('open');
+    b.click();
+    assert.ok(!modal.classList.contains('open'),b.dataset.close);
+  }
+  editor.close();
+});

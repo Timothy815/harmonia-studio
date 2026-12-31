@@ -23,6 +23,13 @@ export function runtime(app) {
     replace('function parseImportedJson(rawInput) {','function parseImportedJson(rawInput, {allowEmptyShared=false}={}) {');
     replace('if (!rawChords.length && !rawNotes.length) {',
       'if (!allowEmptyShared && !rawChords.length && !rawNotes.length) {');
+    // The standalone Close buttons use data-close, which no handler reads.
+    replace("    document.querySelectorAll('[data-close-modal]').forEach(",`    document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.close === 'modalReplaceConfirm') closeReplaceConfirmModal();
+      if (b.dataset.close === 'modalImportPreview') state.pendingImportPackage = null;
+      document.getElementById(b.dataset.close)?.classList.remove('open');
+    }));
+    document.querySelectorAll('[data-close-modal]').forEach(`);
     replace("if (state.autoOrbit && state.viewMode === '3d' && !dragging)", "if (hostAudio.active && state.autoOrbit && state.viewMode === '3d' && !dragging)");
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
   } else {

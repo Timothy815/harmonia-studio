@@ -66,3 +66,15 @@ test('empty mse imports without error',async()=>{
     assert.equal(h.call('export').chords.length,0,app);
   }
 });
+
+test('tonnetz literal octave shift survives import into cube',async()=>{
+  const tonnetz=await open('tonnetz');
+  load(tonnetz,Harmonia.cube.reference());
+  tonnetz.click('#modeLiteralBtn');
+  tonnetz.click('[data-td-shift="12"]');
+  const mse=tonnetz.call('export'), cube=await open('cube');
+  assert.deepEqual(mse.chords[0].resolvedMidiNotes,[72,75,79]);
+  load(cube,mse);
+  assert.deepEqual(cube.call('export').chords[0].resolvedMidiNotes,[72,75,79]);
+  assert.deepEqual(sounding(cube.call('export').noteEvents),sounding(mse.noteEvents));
+});
