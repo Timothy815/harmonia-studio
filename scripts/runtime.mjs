@@ -20,36 +20,9 @@ export function runtime(app) {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
-    insert('      track.appendChild(chip);','      if (state.harmonicStrip) markSharedChord(chip,step.id);');
-    insert('      const useInst = inst || state.instrument || \'piano\';',
-      "      if (harmonic && useInst === 'piano') sampleBanks.piano=harmonicPianoBank();");
-    insert('    async function preloadInstrument(inst) {',
-      "      if (harmonic && inst === 'piano') {\n        sampleBanks.piano=loadHarmonicPiano(ensureCtx(),editor.showPianoStatus);\n        return;\n      }");
-    insert('    function findNearestSample(inst, midi) {',
-      "      if (harmonic && inst === 'piano' && harmonicPianoBank().status!=='ready') return null;");
     replace('function parseImportedJson(rawInput) {','function parseImportedJson(rawInput, {allowEmptyShared=false}={}) {');
     replace('if (!rawChords.length && !rawNotes.length) {',
       'if (!allowEmptyShared && !rawChords.length && !rawNotes.length) {');
-    replace('const currId = state.currentVertexId;\n      const prevId = state.prevVertexId;',
-      'const currId = state.sharedNeutralGraph ? null : state.currentVertexId;\n      const prevId = state.sharedNeutralGraph ? null : state.prevVertexId;');
-    replace('            exploreGraphVertex(hit, { audition: true, record: true });',
-      '            if (harmonic?.plan.editing) editor.harmonicPick(hit);\n            else exploreGraphVertex(hit, { audition: true, record: true });');
-    replace('return { init, draw,', `return {
-      sharedCamera(value) {
-        if(value) {
-          ({yaw,pitch,zoom,panX,panY}=value);
-          state.viewMode=value.viewMode;
-          draw();
-        }
-        return {yaw,pitch,zoom,panX,panY,viewMode:state.viewMode};
-      },
-      zoomShared(factor) { zoom=Math.max(.3,Math.min(4,zoom*factor)); draw(); },
-      panShared(direction) {
-        if(state.viewMode==='3d') yaw+=direction*.22;
-        else panX+=direction*30;
-        draw();
-      },
-      init, draw,`);
     replace("if (state.autoOrbit && state.viewMode === '3d' && !dragging)", "if (hostAudio.active && state.autoOrbit && state.viewMode === '3d' && !dragging)");
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
   } else {
@@ -57,19 +30,6 @@ export function runtime(app) {
     // Fetch Tone asynchronously. Existing native Web Audio fallback works offline.
     replace('<script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>','');
     replace('    loadSavedProgressions();\n    initAudioGraph();','    loadSavedProgressions();');
-    insert('      strip.appendChild(pill);','      if (state.harmonicStrip) markSharedChord(pill,step.id);');
-    insert("  canvas.addEventListener('contextmenu', e => {\n    e.preventDefault();",
-      '    if (harmonic?.plan.editing) return;');
-    replace("    const hit = hitTestCanvas(sx, sy);\n\n    if (state.earActive && !state.earSolved) {",
-      "    const hit = hitTestCanvas(sx, sy);\n    if (harmonic?.plan.editing) { editor.harmonicPick(hit); return; }\n\n    if (state.earActive && !state.earSolved) {");
-    replace('const activePcs = new Set(state.activeNotes.map(mod12));\n    state.midiHeldNotes.forEach(m => activePcs.add(mod12(m)));',
-      'const activePcs = new Set(state.sharedNeutralGraph ? [] : state.activeNotes.map(mod12));\n    if (!state.sharedNeutralGraph) state.midiHeldNotes.forEach(m => activePcs.add(mod12(m)));');
-    replace('const activeVertMap = new Map();\n    if (isCustomMode) {',
-      'const activeVertMap = new Map();\n    if (!state.sharedNeutralGraph && isCustomMode) {');
-    replace('    } else {\n      chordVertices(state.activeChord.q, state.activeChord.r, state.activeChord.quality)\n        .forEach(v => activeVertMap',
-      '    } else if (!state.sharedNeutralGraph) {\n      chordVertices(state.activeChord.q, state.activeChord.r, state.activeChord.quality)\n        .forEach(v => activeVertMap');
-    replace('    if (isCustomMode) {\n      drawComposerHints(S);',
-      '    if (state.sharedNeutralGraph) {\n      // The base lattice remains visible without an active chord overlay.\n    } else if (isCustomMode) {\n      drawComposerHints(S);');
     replace('      requestAnimationFrame(() => renderVoiceLeadingTimeline());\n      return;',
       '      if (hostAudio.active) requestAnimationFrame(() => renderVoiceLeadingTimeline());\n      return;');
     for(const anchor of [
@@ -81,10 +41,6 @@ export function runtime(app) {
       'const onMidiMessage = msg => {'
     ]) guard(anchor);
     replace('Math.round(Number(midi) || 60)));\n    const vel =','Math.round(midi ?? 60)));\n    const vel =');
-    replace("          const now = nativeCtx.currentTime;\n          const osc = nativeCtx.createOscillator();\n          const gain = nativeCtx.createGain();",
-      "          const sampled = harmonic && state.instrument==='salamander' && harmonicPianoVoice(nativeCtx,m,vel);\n          if (sampled) {\n            releaseFn=()=>{activePitchRefCount.get(m)?.delete(voiceHandle); sampled();};\n          } else {\n          const now = nativeCtx.currentTime;\n          const osc = nativeCtx.createOscillator();\n          const gain = nativeCtx.createGain();");
-    replace("              osc.stop(t + 0.045);\n            } catch (_) {}\n          };\n        } else {",
-      "              osc.stop(t + 0.045);\n            } catch (_) {}\n          };\n          }\n        } else {");
     // Track native destinations, including metronome and percussion.
     html=html.replace(/\.connect\((nativeCtx|clickCtx|ctx)\.destination\)/g,'.connect(hostAudio.output($1))');
     insert('step.beats = bVal === 1 ? 2 : (bVal === 2 ? 4 : 1);','        resizeOwnedNotes(step);');
@@ -115,7 +71,7 @@ export function runtime(app) {
   }
   // Route native editor voices before inserting the bridge. The bridge's own
   // master bus must connect directly to the destination.
-  const hooks=['scripts/'+app+'.js','scripts/harmonic-piano.js','scripts/harmonic-controls.js','scripts/harmonic-view.js','scripts/editor-bridge.js'];
+  const hooks=['scripts/'+app+'.js','scripts/editor-bridge.js'];
   replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');

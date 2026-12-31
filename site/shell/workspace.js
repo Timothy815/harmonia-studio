@@ -12,7 +12,8 @@
   }
   const destinations=[];
   const sharedFrames=new Map(), selections=new Map(), saved=new Map(), cameras=new Map();
-  const independentStartup=new URLSearchParams(location.search).has('independent');
+  // Native editors until harmony-sync replaces shared views (NATIVE_SYNC.md).
+  const independentStartup=true;
   let shared=null;
   let source, destination, active, pending, sending, queuedEditor, busy=false;
   const channels=()=>[source,...destinations,...sharedFrames.values()].filter(Boolean);

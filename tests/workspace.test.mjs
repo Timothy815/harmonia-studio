@@ -61,6 +61,8 @@ async function workspace(query,exercise,recovery) {
     w.close();
   }
 }
+// Shell-owned shared views are being replaced by native harmony sync (docs/NATIVE_SYNC.md, Task 5).
+const phase3e={skip:'Phase 3E shared views replaced by harmony sync'};
 test('workspace routes actual editor messages and retains two independent transfers',()=>workspace('&independent',
   async({w,frames,byId,click,settle,editors,errors})=>{
     const cube=await frames[0];
@@ -178,7 +180,7 @@ test('workspace routes actual editor messages and retains two independent transf
     assert.ok(!editors.children[1].hidden);
     const first=await frames[1];
     assert.equal(first.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,72);
-    await test('HD26–30 real hosted views retain selection and performance across 100 switches',async()=>{
+    await test('HD26–30 real hosted views retain selection and performance across 100 switches',phase3e,async()=>{
       const {harmony,progressions}=w.Harmonia;
       const mse=challengingHarmony(w.Harmonia.cube.reference());
       const fixture=harmony.create(project.identity.id,mse);
@@ -211,6 +213,7 @@ test('workspace routes actual editor messages and retains two independent transf
       assert.equal(first.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,72);
       assert.deepEqual(errors,[]);
     });
+    await test('reference progression copies into an independent Tonnetz',phase3e,async()=>{
     await click('referenceHarmony');
     const reference=w.Harmonia.progressions.list().at(-1);
     assert.equal(reference.music.noteEvents.length,36);
@@ -221,9 +224,10 @@ test('workspace routes actual editor messages and retains two independent transf
     assert.notEqual(editable.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,reference.music.noteEvents[0].midi);
     assert.equal(w.Harmonia.progressions.read(reference.id).revision,0);
     assert.deepEqual(errors,[]);
+    });
 }));
 
-test('refresh restores the named progression, exact music and shared undo history',async()=>{
+test('refresh restores the named progression, exact music and shared undo history',phase3e,async()=>{
   let checkpoint, head;
   await workspace('',async({w,byId,settle,visible,click})=>{
     (await visible()).click('#btnAddCurrent');
@@ -252,7 +256,7 @@ test('refresh restores the named progression, exact music and shared undo histor
   },checkpoint);
 });
 
-test('default shared editing composes in both editors and preserves notes through 100 switches',()=>workspace('',
+test('default shared editing composes in both editors and preserves notes through 100 switches',phase3e,()=>workspace('',
   async({w,byId,click,settle,editors,errors,visible,playback})=>{
     const {project,progressions}=w.Harmonia;
     const head=()=>progressions.read(project.view.documentId);
