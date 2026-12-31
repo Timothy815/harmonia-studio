@@ -70,6 +70,38 @@
       if (!result.ok) throw Error('tonnetz declined import');
       setTransposeMode('literal');
     },
+    chords() {
+      const out=[], ppq=TonnetzFileExchange.PPQ;
+      let prev=null, cursor=0;
+      for (const key of ['A','B','C']) for (const step of state.sections[key]||[]) {
+        const notes=resolveStepSoundingMidi(step,prev);
+        prev=notes;
+        const dur=Math.max(1,Math.round(Number.isFinite(step.durationTicks)&&step.durationTicks>0?step.durationTicks:(step.beats||2)*ppq));
+        const start=Number.isFinite(step.startTick)?step.startTick:cursor;
+        cursor=start+dur;
+        const pc=(step.bassPc!==null && step.bassPc!==undefined)?step.bassPc:state.pedalBassPc;
+        const bass=pcToBassMidi(pc);
+        const sorted=[...notes].sort((a,b)=>a-b);
+        const full=bass!==null && !sorted.includes(bass)?[bass,...sorted]:sorted;
+        if (!full.length) continue;
+        out.push({id:ensureStepId(step),startTick:start,durationTicks:dur,midi:[...new Set(full)].sort((a,b)=>a-b),
+          asPlayed:ownedNotes(step).length>0,style:state.groove});
+      }
+      return out;
+    },
+    audition(id) {
+      for (const key of ['A','B','C']) {
+        const arr=state.sections[key]||[];
+        const step=arr.find(s=>s.id===id);
+        if (!step) continue;
+        const idx=arr.indexOf(step);
+        const notes=resolveStepSoundingMidi(step,idx>0?resolveStepSoundingMidi(arr[idx-1],null):null);
+        const pc=(step.bassPc!==null && step.bassPc!==undefined)?step.bassPc:state.pedalBassPc;
+        playGrooveForStep(notes,pcToBassMidi(pc),step.beats||2);
+        return;
+      }
+      throw Error('Unknown chord');
+    },
     load:text=>editor.commit(editor.parse(text)),
     stop() {
       clearTimeout(earPlayTimer);

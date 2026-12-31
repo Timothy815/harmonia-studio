@@ -206,3 +206,42 @@ test('IT25 standalone baseline',()=>{
   const checks=execFileSync('shasum',['-a','256','-c','SHA256SUMS'],{encoding:'utf8'});
   assert.equal(checks.match(/: OK/g)?.length,8);
 });
+
+test('IT26 runtime inlines the pattern renderer once per editor',()=>{
+  for(const app of ['cube','tonnetz']) {
+    const html=execFileSync('node',['-e',`import('./scripts/runtime.mjs').then(m=>process.stdout.write(m.runtime('${app}')))`],{maxBuffer:1<<28}).toString();
+    assert.equal(html.split('function renderChord(').length-1,1,app);
+    assert.equal(html.split('H.patterns = {').length-1,1,app);
+  }
+  assert.equal(typeof cube.w.Harmonia.patterns.renderChord,'function');
+  assert.equal(typeof target.w.Harmonia.patterns.renderChord,'function');
+});
+test('IT27 bridge exposes chords, setPatterns and auditionChord',async()=>{
+  for(const app of ['cube','tonnetz']) {
+    const h=await open(app);
+    const caps=h.messages.find(m=>m.type==='ready').value.capabilities;
+    for(const op of ['chords','setPatterns','auditionChord']) assert.ok(caps.includes(op),app+op);
+    const chords=h.call('chords');
+    assert.ok(chords.length>0,app);
+    for(const c of chords) {
+      assert.equal(typeof c.id,'string');
+      assert.ok(Number.isInteger(c.startTick) && Number.isInteger(c.durationTicks) && c.durationTicks>0);
+      assert.ok(Array.isArray(c.midi) && c.midi.length>0);
+      assert.equal(typeof c.asPlayed,'boolean');
+      assert.equal(typeof c.style,'string');
+    }
+    assert.equal(new Set(chords.map(c=>c.id)).size,chords.length);
+    const before=h.call('summary').revision;
+    h.call('setPatterns',{byChord:{[chords[0].id]:{v:1}},swing:0.2});
+    assert.ok(h.call('summary').revision>before);
+    h.call('auditionChord',{id:chords[0].id});
+    assert.throws(()=>h.call('auditionChord',{id:'missing'}),/chord/i);
+  }
+});
+test('IT28 setPatterns rejects unknown payload keys',async()=>{
+  const h=await open('cube');
+  assert.throws(()=>h.call('setPatterns',{byChord:{},swing:0,extra:1}),/payload/);
+  assert.throws(()=>h.call('setPatterns',{byChord:{}}),/payload/);
+  assert.throws(()=>h.call('setPatterns',{byChord:[],swing:0}),/Invalid/);
+  assert.throws(()=>h.call('auditionChord',{id:1}),/Invalid/);
+});

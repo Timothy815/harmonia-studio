@@ -1,4 +1,5 @@
   // Executed inside the editor IIFE, after its original listeners are installed.
+  const hostPatterns={enabled:false, byChord:{}, swing:0};
   const hostAudio={
     active:false, allowed:false, buses:new Map(), timers:new Set(),
     schedule(callback,delay) {
@@ -74,6 +75,21 @@
       stop() {hostAudio.stop();return summary()},
       panic() {hostAudio.stop();return summary()},
       // Replace the progression through the editor's own importer (docs/NATIVE_SYNC.md).
+      chords:()=>editor.chords(),
+      setPatterns({byChord,swing}) {
+        if (!byChord || typeof byChord!=='object' || Array.isArray(byChord) || !Number.isFinite(swing))
+          throw Error('Invalid patterns');
+        hostPatterns.enabled=true;
+        hostPatterns.byChord=byChord;
+        hostPatterns.swing=swing;
+        changed();
+        return summary();
+      },
+      auditionChord({id}) {
+        if (typeof id!=='string' || !id) throw Error('Invalid chord id');
+        editor.audition(id);
+        return summary();
+      },
       importHarmony({text}) {
         if (typeof text!=='string' || text.length>8388608) throw Error('Invalid import');
         editor.load(text);
@@ -114,7 +130,7 @@
       try {
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
-            Object.keys(payload).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text'}[m.op]||''))
+            Object.keys(payload).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});
