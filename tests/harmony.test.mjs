@@ -72,6 +72,9 @@ test('HD16–21 both real adapters retain the extended slash chord, authored ext
       assert.deepEqual(read.mse.extensions,fixture.extensions);
       assert.ok(Object.values(view.geometry).some(g=>g.available),JSON.stringify(view));
       if(app==='cube') assert.equal(view.geometry[fixture.chords[0].id].available,false);
+      h.call('harmonicSelect',{selection:{sectionId:fixture.chords[0].sectionId,chordId:fixture.chords[0].id}});
+      const canvas=h.w.document.getElementById(app==='cube'?'graphCanvas':'tonnetzCanvas');
+      assert.equal(h.w.getComputedStyle(canvas).visibility,'visible');
       h.call('activate');
       h.click('#sharedPlay');
       assert.deepEqual(h.call('harmonicStatus').events,copy(plan.performance));

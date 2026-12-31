@@ -6,7 +6,7 @@
     stop:()=>{stopPlayback(); AudioEngine.silence()},
     arm:()=>AudioEngine.unmute(),
     harmonicImport(mse) {
-      const pkg=parseImportedJson(mse);
+      const pkg=parseImportedJson(mse,{allowEmptyShared:true});
       const result=commitImportTransaction(pkg,{recordUndo:false});
       if(!result.ok) throw Error(result.error);
     },
@@ -23,13 +23,16 @@
       for(const key of ['A','B','C']) {
         const index=state.sections[key].findIndex(step=>step.id===id);
         if(index<0) continue;
-        document.getElementById('graphCanvas').style.visibility='';
+        state.sharedNeutralGraph=false;
         selectArrangementStep(key,index,{audition:false});
         return;
       }
       editor.harmonicClear();
     },
-    harmonicClear(){document.getElementById('graphCanvas').style.visibility='hidden'},
+    harmonicClear(){
+      state.sharedNeutralGraph=true;
+      GraphViewport.draw();
+    },
     harmonicZoom:factor=>GraphViewport.zoomShared(factor),
     harmonicPan:direction=>GraphViewport.panShared(direction),
     harmonicCamera:value=>GraphViewport.sharedCamera(value),

@@ -85,7 +85,7 @@
       for(const [key,steps] of Object.entries(state.sections)) {
         const index=steps.findIndex(step=>step.id===id);
         if(index<0) continue;
-        document.getElementById('tonnetzCanvas').style.visibility='';
+        state.sharedNeutralGraph=false;
         if(key!==state.activeSection) setActiveSection(key);
         state.selectedStepIdx=index;
         syncActiveStepFromProgression({play:false});
@@ -93,7 +93,10 @@
       }
       editor.harmonicClear();
     },
-    harmonicClear(){document.getElementById('tonnetzCanvas').style.visibility='hidden'},
+    harmonicClear(){
+      state.sharedNeutralGraph=true;
+      renderCanvas();
+    },
     harmonicZoom(factor) {
       state.zoom=Math.min(1.85,Math.max(.35,state.zoom*factor));
       renderCanvas();

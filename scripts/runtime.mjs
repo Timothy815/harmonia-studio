@@ -21,6 +21,11 @@ export function runtime(app) {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
+    replace('function parseImportedJson(rawInput) {','function parseImportedJson(rawInput, {allowEmptyShared=false}={}) {');
+    replace('if (!rawChords.length && !rawNotes.length) {',
+      'if (!allowEmptyShared && !rawChords.length && !rawNotes.length) {');
+    replace('const currId = state.currentVertexId;\n      const prevId = state.prevVertexId;',
+      'const currId = state.sharedNeutralGraph ? null : state.currentVertexId;\n      const prevId = state.sharedNeutralGraph ? null : state.prevVertexId;');
     replace('return { init, draw,', `return {
       sharedCamera(value) {
         if(value) {
@@ -44,6 +49,14 @@ export function runtime(app) {
     // Fetch Tone asynchronously. Existing native Web Audio fallback works offline.
     replace('<script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>','');
     replace('    loadSavedProgressions();\n    initAudioGraph();','    loadSavedProgressions();');
+    replace('const activePcs = new Set(state.activeNotes.map(mod12));\n    state.midiHeldNotes.forEach(m => activePcs.add(mod12(m)));',
+      'const activePcs = new Set(state.sharedNeutralGraph ? [] : state.activeNotes.map(mod12));\n    if (!state.sharedNeutralGraph) state.midiHeldNotes.forEach(m => activePcs.add(mod12(m)));');
+    replace('const activeVertMap = new Map();\n    if (isCustomMode) {',
+      'const activeVertMap = new Map();\n    if (!state.sharedNeutralGraph && isCustomMode) {');
+    replace('    } else {\n      chordVertices(state.activeChord.q, state.activeChord.r, state.activeChord.quality)\n        .forEach(v => activeVertMap',
+      '    } else if (!state.sharedNeutralGraph) {\n      chordVertices(state.activeChord.q, state.activeChord.r, state.activeChord.quality)\n        .forEach(v => activeVertMap');
+    replace('    if (isCustomMode) {\n      drawComposerHints(S);',
+      '    if (state.sharedNeutralGraph) {\n      // The base lattice remains visible without an active chord overlay.\n    } else if (isCustomMode) {\n      drawComposerHints(S);');
     replace('      requestAnimationFrame(() => renderVoiceLeadingTimeline());\n      return;',
       '      if (hostAudio.active) requestAnimationFrame(() => renderVoiceLeadingTimeline());\n      return;');
     for(const anchor of [

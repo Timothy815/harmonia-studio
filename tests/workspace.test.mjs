@@ -234,7 +234,13 @@ test('default shared editing composes in both editors and preserves notes throug
     }
     assert.equal(progressions.list().length,1);
     assert.equal(head().music.chords.length,0);
+    const blankCube=await live();
+    assert.equal(blankCube.w.getComputedStyle(blankCube.w.document.getElementById('graphCanvas')).visibility,'visible');
+    assert.equal(blankCube.w.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.length,0);
+    assert.doesNotMatch(blankCube.w.document.querySelector('dialog[aria-label="Shared harmonic progression"]').textContent,/Native geometry unavailable/);
     await click('tonnetz');
+    const blankTonnetz=await live();
+    assert.equal(blankTonnetz.w.getComputedStyle(blankTonnetz.w.document.getElementById('tonnetzCanvas')).visibility,'visible');
     await command('#addCustomToProgBtn');
     assert.equal(head().music.chords.length,1,byId('transferStatus').textContent);
     const first=head().music.chords[0];

@@ -13,6 +13,18 @@ try {
   await page.goto('http://127.0.0.1:8732/?workspace');
   const visible=()=>page.frameLocator('#editors iframe:not([hidden])');
   const head=()=>page.evaluate(()=>Harmonia.progressions.read(Harmonia.project.view.documentId));
+  async function graphDrawn(id) {
+    const canvas=visible().locator(id);
+    await canvas.waitFor({state:'visible'});
+    assert.ok(await canvas.evaluate(async node=>{
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const pixels=node.getContext('2d').getImageData(0,0,node.width,node.height).data;
+      // The backdrop is dark. Graph nodes, edges and labels contain bright pixels.
+      for(let i=0;i<pixels.length;i+=4)
+        if(pixels[i+3]>120 && Math.max(pixels[i],pixels[i+1],pixels[i+2])>150) return true;
+      return false;
+    }),id+' has no rendered graph pixels');
+  }
   async function editor(app) {
     await page.click('#'+app);
     await page.waitForSelector('#workspace:not(.busy) #'+app+'[aria-pressed=true]');
@@ -24,7 +36,12 @@ try {
     await page.waitForFunction(revision=>Harmonia.progressions.read(Harmonia.project.view.documentId)?.revision===revision &&
       !document.getElementById('workspace').classList.contains('busy'),before+1);
   }
+  await editor('cube');
+  await graphDrawn('#graphCanvas');
+  assert.equal(await visible().locator('body').evaluate(()=>
+    window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.length),0);
   await editor('tonnetz');
+  await graphDrawn('#tonnetzCanvas');
   await edit('#addCustomToProgBtn');
   const first=(await head()).music.chords[0];
   await editor('cube');
@@ -54,6 +71,9 @@ try {
     !document.getElementById('workspace').classList.contains('busy'),fixture.id);
   const untouched=fixture.music.chords[0];
   const edited=fixture.music.chords[1];
+  await editor('cube');
+  await visible().locator('#sharedChord').selectOption(untouched.id);
+  await graphDrawn('#graphCanvas');
   for(let i=0;i<100;i++) {
     const before=await head();
     await editor(i%2?'tonnetz':'cube');
