@@ -33,11 +33,18 @@ export function runtime(app) {
     replace("if (state.autoOrbit && state.viewMode === '3d' && !dragging)", "if (hostAudio.active && state.autoOrbit && state.viewMode === '3d' && !dragging)");
     // The standalone Guitar option has no matching sample bank.
     insert("    const SALAMANDER_NAMES = ['C','Ds','Fs','A'];","    sampleBanks.guitar = sampleBanks.nylon;");
+    // The Arp options send 'up'/'down', but playback and export expect 'arpUp'/'arpDown'.
+    replace('<option value="up">Arp Up</option>\n        <option value="down">Arp Down</option>','<option value="arpUp">Arp Up</option>\n        <option value="arpDown">Arp Down</option>');
+    replace("    state.arpMode = s.arpMode || 'block';","    state.arpMode = ({up:'arpUp',down:'arpDown'})[s.arpMode] || s.arpMode || 'block';");
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
   } else {
     replace("'tonnetz_composer_songs_v1'","'harmonia.tonnetz.songs.v1'");
     // The standalone instrument handler calls an undefined function and never switches.
     replace('    stopAllActiveNotes();\n    state.instrument = e.target.value;','    stopAllAudio();\n    state.instrument = e.target.value;');
+    // Tone.js percent-encodes the @ in '@master', which jsdelivr rejects; the unversioned path serves the same files.
+    for(const bank of ['guitar-acoustic','harp']) replace(`tonejs-instruments@master/samples/${bank}/`,`tonejs-instruments/samples/${bank}/`);
+    // The audio graph loads only the piano, so an instrument chosen before the first Play never loads.
+    replace("    loadInstrument('salamander');","    loadInstrument(state.instrument);");
     // Fetch Tone asynchronously. Existing native Web Audio fallback works offline.
     replace('<script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>','');
     replace('    loadSavedProgressions();\n    initAudioGraph();','    loadSavedProgressions();');

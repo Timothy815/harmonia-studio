@@ -100,3 +100,17 @@ for(const [app,select,value] of [['cube','#selInstrument','guitar'],['tonnetz','
   assert.deepEqual(h.errors,[]);
   if(app==='cube') assert.notEqual(h.w.document.querySelector('#sampleStatusBadge').textContent,'Web Audio Synth','guitar has a sample bank');
 });
+
+test('cube arpeggio options stagger the chord notes',async()=>{
+  const h=await open('cube');
+  h.click('#btnAddCurrent');
+  const node=h.w.document.querySelector('#selArp');
+  const chords=h.w.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.length;
+  const starts=()=>new Set(h.w.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').noteEvents.map(n=>n.startTick)).size;
+  assert.equal(starts(),chords,'block');
+  for(const option of [...node.options].slice(1)) {
+    node.value=option.value;
+    node.dispatchEvent(new h.w.Event('change'));
+    assert.ok(starts()>chords,option.textContent);
+  }
+});

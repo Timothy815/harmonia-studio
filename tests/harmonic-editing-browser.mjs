@@ -43,6 +43,8 @@ try {
   await frame().locator('#instrumentSelect').selectOption('guitar');
   await play('#playSongBtn');
   assert.equal(await frame().locator('body').evaluate(()=>window.__TONNETZ_PLAYBACK_DEBUG__.mode),null,'tonnetz plays through its own groove');
+  await frame().locator('#audioStatusText').filter({hasText:/Ready|unavailable/}).waitFor();
+  assert.match(await frame().locator('#audioStatusText').textContent(),/Guitar.*Ready/,'instrument chosen before play loads its samples');
   await frame().locator('[data-td-shift="12"]').dispatchEvent('click');
   await go('cube');
   assert.deepEqual(await head(),{revision:2,origin:'tonnetz',chords});
