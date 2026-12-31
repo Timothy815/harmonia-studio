@@ -4,6 +4,7 @@ import {host} from './host.mjs';
 import '../site/shared/exchange/session.js';
 import '../site/adapters/cube-runtime.js';
 import '../site/shared/exchange/compare.js';
+import '../site/shell/harmony-sync.js';
 
 const controls={cube:'#btnAddCurrent',tonnetz:'#addCustomToProgBtn'};
 const editors=[];
@@ -77,4 +78,25 @@ test('tonnetz literal octave shift survives import into cube',async()=>{
   load(cube,mse);
   assert.deepEqual(cube.call('export').chords[0].resolvedMidiNotes,[72,75,79]);
   assert.deepEqual(sounding(cube.call('export').noteEvents),sounding(mse.noteEvents));
+});
+
+test('a chord progression without rendered notes keeps the literal octave',async()=>{
+  const tonnetz=await open('tonnetz');
+  load(tonnetz,Harmonia.cube.reference());
+  tonnetz.click('#modeLiteralBtn');
+  tonnetz.click('[data-td-shift="12"]');
+  const cube=await open('cube');
+  load(cube,Harmonia.harmonySync.progression(tonnetz.call('export')));
+  assert.deepEqual(cube.call('export').chords[0].resolvedMidiNotes,[72,75,79]);
+  const back=await open('tonnetz');
+  load(back,Harmonia.harmonySync.progression(cube.call('export')));
+  assert.deepEqual(back.call('export').chords[0].resolvedMidiNotes,[72,75,79]);
+});
+
+for(const [app,select,value] of [['cube','#selInstrument','guitar'],['tonnetz','#instrumentSelect','guitar']]) test(app+' instrument select switches instrument',async()=>{
+  const h=await open(app), node=h.w.document.querySelector(select);
+  node.value=value;
+  node.dispatchEvent(new h.w.Event('change'));
+  assert.deepEqual(h.errors,[]);
+  if(app==='cube') assert.notEqual(h.w.document.querySelector('#sampleStatusBadge').textContent,'Web Audio Synth','guitar has a sample bank');
 });

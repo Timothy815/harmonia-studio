@@ -7,6 +7,7 @@ Continue from branch `feature/phase-3e-harmonic-editing`. The user is conserving
 - Cube Dance and the first Tonnetz editor keep their full native controls and share one progression. See [Native sync](NATIVE_SYNC.md).
 - Leaving an editor exports its progression and publishes a revision only when the music changed. Entering the other imports it through that editor's own importer. Re-rendering a loaded progression publishes nothing.
 - **File → Shared progression** lists 20 previous versions and downloads or loads a `.harmony.json` backup. The head survives a refresh in the same tab.
+- Sync carries chords and voicings, not rendered notes, so Groove, Arpeggio and Instrument apply after a switch. Runtime patches fix two standalone bugs: Tonnetz's instrument select threw before switching, and Cube's Guitar option had no sample bank.
 - Send to Tonnetz still creates an independent, reviewed copy. Copies do not sync.
 - An edit syncs on switch. A refresh straight after an edit, before switching, loses that edit. The project title no longer survives a refresh.
 

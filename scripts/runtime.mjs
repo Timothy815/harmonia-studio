@@ -31,9 +31,13 @@ export function runtime(app) {
     }));
     document.querySelectorAll('[data-close-modal]').forEach(`);
     replace("if (state.autoOrbit && state.viewMode === '3d' && !dragging)", "if (hostAudio.active && state.autoOrbit && state.viewMode === '3d' && !dragging)");
+    // The standalone Guitar option has no matching sample bank.
+    insert("    const SALAMANDER_NAMES = ['C','Ds','Fs','A'];","    sampleBanks.guitar = sampleBanks.nylon;");
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
   } else {
     replace("'tonnetz_composer_songs_v1'","'harmonia.tonnetz.songs.v1'");
+    // The standalone instrument handler calls an undefined function and never switches.
+    replace('    stopAllActiveNotes();\n    state.instrument = e.target.value;','    stopAllAudio();\n    state.instrument = e.target.value;');
     // Fetch Tone asynchronously. Existing native Web Audio fallback works offline.
     replace('<script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>','');
     replace('    loadSavedProgressions();\n    initAudioGraph();','    loadSavedProgressions();');

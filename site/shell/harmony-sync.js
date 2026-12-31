@@ -9,6 +9,13 @@
     const notes=sorted((mse?.noteEvents||[]).map(n=>[n.startTick,n.midi,n.durationTicks,n.velocity,n.trackId,n.channel]));
     return JSON.stringify([sections,chords,notes]);
   }
+  // Notes rendered from chords belong to one editor's groove and instrument; each editor renders its own.
+  function progression(mse) {
+    if(!mse?.chords?.length) return mse;
+    const linked=new Set(mse.chords.flatMap(c=>[...(c.noteEventIds||[]),...(c.derivedFromNoteEventIds||[])]));
+    const strip=({noteEventIds,derivedFromNoteEventIds,...chord})=>chord;
+    return {...mse,chords:mse.chords.map(strip),noteEvents:(mse.noteEvents||[]).filter(n=>!n.chordId && !linked.has(n.id))};
+  }
   function create({storage,key='harmonia.harmony.head'}) {
     let entries=[];
     try { entries=JSON.parse(storage?.getItem(key)||'{}').entries||[]; } catch {}
@@ -25,7 +32,7 @@
       return entries[0].revision;
     }
     async function leave(app,call) {
-      const mse=await call('export'), snapshot=await call('snapshot'), value=digest(mse), current=head();
+      const mse=progression(await call('export')), snapshot=await call('snapshot'), value=digest(mse), current=head();
       const empty=!mse?.chords?.length && !mse?.noteEvents?.length;
       // An editor's own rendering of the head it loaded is not a change.
       if(current ? current.digest===value || current.loaded?.[app]===value : empty) {
@@ -40,8 +47,8 @@
       const current=head();
       if(!current || seenBy[app]===current.revision) return {loaded:'none',revision:current?.revision||0};
       const native=current.natives[app]?.revision===current.revision;
-      await call('importHarmony',{text:JSON.stringify(native?current.natives[app].snapshot:current.mse)});
-      current.loaded={...current.loaded,[app]:digest(await call('export'))};
+      await call('importHarmony',{text:JSON.stringify(native?current.natives[app].snapshot:progression(current.mse))});
+      current.loaded={...current.loaded,[app]:digest(progression(await call('export')))};
       seenBy[app]=current.revision;
       save();
       return {loaded:native?'native':'mse',revision:current.revision};
@@ -60,5 +67,5 @@
     return {digest,leave,enter,restore,adopt,head,seen:app=>seenBy[app],
       history:()=>entries.map(({revision,origin,at})=>({revision,origin,at}))};
   }
-  Harmonia.harmonySync={create};
+  Harmonia.harmonySync={create,progression};
 })();

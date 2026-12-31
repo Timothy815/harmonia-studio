@@ -120,3 +120,19 @@ test('digest ignores ids, titles and order of equal-time events',()=>{
   b.noteEvents[0].velocity=10;
   assert.notEqual(digest(a),digest(b));
 });
+
+test('sync carries the progression, not notes rendered from its chords',async()=>{
+  const doc=mse([60,65]);
+  doc.chords[0].noteEventIds=[doc.noteEvents[0].id];
+  doc.noteEvents[1].chordId=doc.chords[1].id;
+  doc.noteEvents.push({...note(0,48),id:'bass'});
+  const sync=create(), cube=editor(doc), tonnetz=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tonnetz',tonnetz.call);
+  const sent=tonnetz.imports[0];
+  assert.deepEqual(sent.noteEvents.map(n=>n.id),['bass']);
+  assert.ok(sent.chords.every(c=>!c.noteEventIds));
+  assert.deepEqual(sent.chords.map(c=>c.resolvedMidiNotes),[[60,64,67],[65,69,72]]);
+  doc.noteEvents[0].velocity=10;
+  assert.equal((await sync.leave('cube',cube.call)).published,false,'a groove change alone is not a new progression');
+});
