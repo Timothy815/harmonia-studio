@@ -1,0 +1,64 @@
+* { box-sizing:border-box }
+:root { color-scheme:dark; --mint:#7fe4c8; --lilac:#c2afff; --line:#313849; --muted:#b1bdd1; --panel:#151c29 }
+body { margin:0; min-height:100vh; background:radial-gradient(ellipse at 83% 0%,#201d36,transparent 48%),#0c111b; color:#f2f5fc; font:15px/1.55 system-ui,sans-serif }
+.wrap { width:min(1152px,92%); margin:auto }
+header { background:#0d121de6; border-bottom:1px solid var(--line) }
+.bar { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+header .bar { padding:17px 0; font-size:20px; letter-spacing:-.5px }
+svg,small,.preserved,.tag { color:var(--mint) }
+.tag { margin-left:auto; border:1px solid #365552; padding:4px 12px; border-radius:20px }
+h1,h2,p { margin:0 }
+h1 { margin-top:38px; font-size:clamp(27px,4vw,40px); line-height:1.2; letter-spacing:-.04em }
+h2 { font-size:20px; letter-spacing:-.02em }
+p,footer,li,#pages { color:var(--muted) }
+p { margin-top:7px }
+.controls { margin-top:24px }
+button { font:inherit; font-size:14px; font-weight:600; background:#1d2636; color:inherit; padding:10px 16px; border-radius:9px; border:1px solid #404a60; cursor:pointer }
+button:hover,summary:hover { filter:brightness(1.22) }
+button:disabled { opacity:.5; cursor:default }
+:focus-visible { outline:3px solid #f3cb83; outline-offset:3px }
+.primary,button[aria-pressed=true] { background:var(--mint); color:#092820; border-color:transparent }
+#clear { margin-left:auto; background:transparent }
+#message { font-size:14px; margin:14px 0 24px; overflow-wrap:anywhere }
+.route { position:relative; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px }
+article,#empty,#results>details,#integrity>div,.scroll { background:var(--panel); border:1px solid var(--line); border-radius:14px }
+article { padding:23px 28px; background:linear-gradient(115deg,#172b30,var(--panel) 72%); border-top:2px solid var(--mint); overflow-wrap:anywhere }
+article:last-child { background:linear-gradient(115deg,#25233e,var(--panel) 72%); border-top-color:var(--lilac) }
+article:last-child small,.inferred,.reconstructed { color:var(--lilac) }
+small,.tag,.badge,th { text-transform:uppercase; letter-spacing:.105em; font-size:11px; font-weight:700 }
+article h2 { margin:6px 0 12px }
+.arrow { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#252f43; border:4px solid #101622; border-radius:50%; text-align:center; width:44px; line-height:36px; font-size:22px }
+.stats { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:17px 0; border-block:1px solid var(--line); padding:14px 0 }
+.stats span { font-size:12px; color:var(--muted) }
+.stats strong { display:block; color:white; font-size:22px; font-variant-numeric:tabular-nums }
+#empty { text-align:center; padding:48px 24px; margin-top:24px }
+#results h2 { margin:30px 0 12px }
+#integrity { display:grid; grid-template-columns:repeat(3,1fr); gap:12px }
+#integrity>div,#results>details { padding:16px 18px; margin-bottom:12px }
+summary { font-weight:600; cursor:pointer }
+ul { margin:8px 0 0; padding-left:20px; overflow-wrap:anywhere }
+#caption { font-size:14px; margin:12px 0 }
+.scroll { overflow:auto }
+table { width:100%; text-align:left; border-collapse:collapse; font-size:14px; table-layout:fixed; min-width:700px }
+th,td { padding:13px; vertical-align:top; overflow-wrap:anywhere }
+th:first-child { width:19% }
+th:last-child { width:23% }
+th { background:#202939; color:var(--muted) }
+td { border-top:1px solid var(--line); font-variant-numeric:tabular-nums; white-space:pre-line }
+pre { white-space:pre-wrap; font-size:12px; max-height:320px; overflow:auto; color:#d9e1f0 }
+.badge { display:block }
+.altered,.missing,.duplicated,.error { color:#ffaca6 }
+.unsupported { color:#ffce80 }
+#pages { margin-top:14px; justify-content:flex-end }
+footer { padding:36px 0; font-size:13px }
+[hidden] { display:none!important }
+@media(max-width:760px) {
+  .route,#integrity { grid-template-columns:minmax(0,1fr) }
+  .arrow { display:none }
+  article { padding:16px }
+  #clear { margin-left:0 }
+  .controls button:nth-of-type(-n+2) { width:100% }
+  #integrity { gap:0 }
+  header .bar { font-size:17px }
+  button { padding:10px }
+}

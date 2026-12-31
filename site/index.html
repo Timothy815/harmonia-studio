@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Musical Exchange Preview · Harmonia Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./studio.css">
+<script defer src="./shared/exchange/session.js"></script>
+<script defer src="./adapters/cube-runtime.js"></script>
+<script defer src="./adapters/tonnetz-runtime.js"></script>
+<script defer src="./adapters/route.js"></script>
+<script defer src="./shared/exchange/validate.js"></script>
+<script defer src="./shared/exchange/compare.js"></script>
+<script defer src="./preview.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<svg aria-hidden="true" viewBox="0 0 40 40" width="40" height="40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+<path d="M4 16v8m8-15v22m8-27v32m8-27v22m8-15v8"/><path d="M4 20h32" opacity=".5"/></svg>
+<strong>Harmonia Studio</strong><span class="tag">Read-only</span>
+</div></header>
+<main class="wrap">
+<h1>Musical Exchange Preview</h1>
+<p>Inspect how Tonnetz interprets a Cube Dance performance before transferring it.</p>
+<div class="bar controls">
+<button id="reference" class="primary">Load Reference Example</button>
+<button id="import">Import Cube Dance .mse.json</button>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<button id="clear">Clear</button><button id="cancel">Cancel</button>
+</div>
+<p id="message" role="status">Choose an example or a Complete Musical Performance export. Files stay on this device.</p>
+<div class="route">
+<article><small>Source</small><h2 id="source"></h2><div id="left"></div></article>
+<span class="arrow" aria-hidden="true">→</span>
+<article><small>Destination</small><h2 id="target"></h2><div id="right"></div></article>
+</div>
+<section id="empty"><h2>Ready to compare</h2>
+<p>Load a performance to inspect pitches, timing, chord voicings and application metadata. No audio or devices are used.</p></section>
+<section id="results" hidden>
+<h2>Transfer integrity</h2><div id="integrity"></div>
+<details open><summary>Warnings and compatibility</summary><ul id="warnings"></ul></details>
+<h2>Musical comparison</h2>
+<div id="views" class="bar" role="group" aria-label="Comparison view"></div>
+<p id="caption"></p>
+<div class="scroll" tabindex="0" role="region" aria-label="Comparison details">
+<table><thead><tr><th>Item</th><th>Source</th><th>Tonnetz</th><th>Finding</th></tr></thead>
+<tbody id="rows"></tbody></table>
+</div>
+<div class="bar" id="pages"><button id="prev">Previous</button><span id="range"></span><button id="next">Next</button></div>
+</section>
+<footer>Harmonia Studio &nbsp; / &nbsp; Phase 3A &nbsp; · &nbsp; Preview only. No edits are saved.</footer>
+</main>
+</body></html>
