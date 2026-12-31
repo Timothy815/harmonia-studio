@@ -252,6 +252,20 @@ test('IT29 cube export and playback render chord patterns',async()=>{
   const plan=h.w.__CUBEDANCE_STUDIO__.resolveProjectPerformanceEvents({scope:'song',mode:'performance'});
   assert.deepEqual(JSON.parse(JSON.stringify(plan.events.filter(e=>e.chordId===chords[0].id).map(e=>[e.startTick,e.durationTicks,e.midi,e.velocity]).sort((a,b)=>a[0]-b[0]||a[2]-b[2]))),want(chords[0],P.preset('travis')));
 });
+test('IT30 patterned chords keep pedal bass and melody',async()=>{
+  const h=await open('cube');
+  const P=h.w.Harmonia.patterns, chords=h.call('chords');
+  const set=(id,v)=>{const el=h.w.document.getElementById(id);el.value=v;el.dispatchEvent(new h.w.Event('change',{bubbles:true}));};
+  set('selPedalBass','root');
+  h.call('setPatterns',{byChord:{[chords[0].id]:P.preset('travis')},swing:0});
+  const plan=h.w.__CUBEDANCE_STUDIO__.resolveProjectPerformanceEvents({scope:'song',mode:'performance'});
+  const ev=id=>JSON.parse(JSON.stringify(plan.events.filter(e=>e.chordId===id)));
+  assert.ok(ev(chords[0].id).some(e=>e.trackId==='trk_bass'),'bass for patterned chord');
+  assert.ok(ev(chords[1].id).some(e=>e.trackId==='trk_bass'),'bass for unpatterned chord');
+  const want=JSON.parse(JSON.stringify(P.renderChord(chords[0],P.preset('travis'),0))).map(e=>[e.startTick,e.durationTicks,e.midi,e.velocity]).sort((a,b)=>a[0]-b[0]||a[2]-b[2]);
+  assert.deepEqual(ev(chords[0].id).filter(e=>e.role==='performance').map(e=>[e.startTick,e.durationTicks,e.midi,e.velocity]).sort((a,b)=>a[0]-b[0]||a[2]-b[2]),want);
+  assert.ok(live(h).noteEvents.some(n=>n.chordId===chords[0].id&&n.trackId==='trk_bass'),'bass in export');
+});
 test('IT28 setPatterns rejects unknown payload keys',async()=>{
   const h=await open('cube');
   assert.throws(()=>h.call('setPatterns',{byChord:{},swing:0,extra:1}),/payload/);

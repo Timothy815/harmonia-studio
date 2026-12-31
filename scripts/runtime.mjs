@@ -39,12 +39,12 @@ export function runtime(app) {
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
     // Hosted chord patterns replace the block/arp voicing, so playback and export render the same events.
     insert('      // Materialize authored chord voicing events with stable unique IDs',`      const hostedPattern = isPerf && !step.preserveImportedEvents && hostPatterns?.enabled && hostPatterns.byChord[step.id];
+      const hostedIds = [];
       if (hostedPattern) {
-        const ownedIds = [];
         Harmonia.patterns.renderChord({startTick: relStart, durationTicks: durTicks, midi: chordMidi}, hostedPattern, hostPatterns.swing).forEach((r, i) => {
           const eid = \`ne_\${step.id}_\${i}\`;
           maxTick = Math.max(maxTick, r.startTick + r.durationTicks);
-          ownedIds.push(eid);
+          hostedIds.push(eid);
           emittedEventIds.add(eid);
           events.push({
             id: eid,
@@ -62,12 +62,13 @@ export function runtime(app) {
             stepIndex: sIdx
           });
         });
-        chordOwnedEventIds.set(step.id, ownedIds);
-        return;
       }`);
+    // The hosted branch replaces only the block/arp voicing; pedal bass and melody still follow.
+    replace("      if (arp === 'arpUp' || arp === 'arpDown') {","      if (hostedPattern) {\n        // voicing already emitted by the hosted pattern\n      } else if (arp === 'arpUp' || arp === 'arpDown') {");
+    replace('      chordOwnedEventIds.set(step.id, ownedIds);\n\n      // Optional Pedal Bass','      chordOwnedEventIds.set(step.id, hostedPattern ? hostedIds : ownedIds);\n\n      // Optional Pedal Bass');
     // Auditioning a chord with a hosted pattern plays its rendered events, not the single-chord voicing.
     replace("      AudioEngine.playChord(resolved.midi, Math.max(0.3, Math.min(3.5, exactDur)), state.arpMode, 0.8);",
-      "      if (hostedAudition(step.id)) return;\n      AudioEngine.playChord(resolved.midi, Math.max(0.3, Math.min(3.5, exactDur)), state.arpMode, 0.8);");
+      "      if (!hostedAudition(step.id)) AudioEngine.playChord(resolved.midi, Math.max(0.3, Math.min(3.5, exactDur)), state.arpMode, 0.8);");
     replace("() => AudioEngine.playChord(state.currentMidi, 1.25, state.arpMode, 0.8));",
       "() => { if (!hostedAudition(state.currentStepId)) AudioEngine.playChord(state.currentMidi, 1.25, state.arpMode, 0.8); });");
   } else {
