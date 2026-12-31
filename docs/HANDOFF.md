@@ -21,9 +21,12 @@ The jsdom suite runs with `node --test tests/*.test.mjs` (set `HARMONIA_JSDOM` t
 node tests/harmonic-editing-browser.mjs "$PLAYWRIGHT"
 node tests/workspace-browser.mjs "$PLAYWRIGHT"
 node tests/navigation-browser.mjs "$PLAYWRIGHT"
+node tests/patterns-browser.mjs "$PLAYWRIGHT"
 ```
 
 On 2026-12-31 all three probes passed in Chromium. The sync probe builds chords in Cube Dance, shifts an octave in Tonnetz, checks both directions, confirms native Play schedules audio in each editor, and checks refresh recovery. Audible Salamander playback after switching still needs the user's listening check before the playback parity entries are marked.
+
+Unified per-chord patterns are complete: Cube Dance and Tonnetz play and export identical pattern notes (`tests/patterns-browser.mjs`; see docs/NATIVE_SYNC.md). The manual GarageBand and MuseScore 4 import check is still pending.
 
 ## Next
 

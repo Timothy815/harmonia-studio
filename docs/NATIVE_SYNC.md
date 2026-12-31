@@ -27,6 +27,20 @@ head = { revision, origin, mse, digest, natives: { <app>: { revision, snapshot }
 
 Cross-workspace transfer stays an explicit **Send** that creates a new track or document in the destination through that app's own import, as in the [roadmap](INTEGRATION_ROADMAP.md). No live sync.
 
+## Per-chord patterns
+
+Every chord in the shared progression carries one pattern (4/4, PPQ 960, even tick values so Tonnetz's 480 PPQ export is exact). Cube Dance and Tonnetz render the same events from `Harmonia.patterns.renderChord`, so playback and MIDI export agree. Patterns own only the chord voicing: Cube's pedal bass and melody and Tonnetz's separate held bass stay outside them.
+
+How patterns travel:
+
+- **Extension.** The workspace stores patterns in `extensions.harmonia.patterns` of the shared MSE (`v`, `swing`, `library`, and one `{startTick, pattern, locked, asPlayed}` entry per chord). Editors never see the extension; the workspace pushes `{byChord, swing}` through `setPatterns`.
+- **Position mapping.** Chord ids can change when an editor rebuilds the progression, so on load each chord takes the stored entry with the nearest `startTick`, each entry used once. Chords with no entry get a fresh pattern from the chord's style.
+- **As-played rule.** A chord whose notes came from a recorded or imported performance is marked `asPlayed`. It is locked, keeps its original notes, receives no pattern and is skipped by Apply All.
+
+`tests/patterns-browser.mjs` proves sameness: a four-chord Cube project (saved preset, accents, triplet, two bars, one locked chord, Apply All with Campfire Strum) exports MIDI from Cube and from Tonnetz, and the `[start, duration, pitch, velocity]` lists are deep-equal once Tonnetz's separate root bass is removed. It also checks patterns, locks and the library survive an editor switch and a save and reopen of the harmony file.
+
+Pending: the user's manual import check of these MIDI files in GarageBand and MuseScore 4.
+
 ## Tracking
 
 `tests/parity/features.json` lists every user-facing feature of each standalone app with its hosted status. `node scripts/parity.mjs` prints the matrix and writes [PARITY.md](PARITY.md). A feature is `works` only when an automated check or a dated manual check backs it.
