@@ -25,6 +25,7 @@ jobs:
       - run: sha256sum -c SHA256SUMS
       - run: node scripts/runtime.mjs
       - run: node scripts/version.mjs --check
+      - run: node scripts/parity.mjs --check
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
