@@ -1,5 +1,5 @@
   // Executed inside the editor IIFE, after its original listeners are installed.
-  const hostPatterns={enabled:false, byChord:{}, swing:0};
+  var hostPatterns={enabled:false, byChord:{}, swing:0};
   const hostAudio={
     active:false, allowed:false, buses:new Map(), timers:new Set(),
     schedule(callback,delay) {

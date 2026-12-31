@@ -29,6 +29,7 @@ try {
   };
   const go=async id=>{ await page.click('#'+id); await page.waitForTimeout(800); };
   const cubeChords=()=>frame().locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.length);
+  assert.equal(await frame().locator('#selArp').isVisible(),false,'patterns replace the arp select');
   const initial=await cubeChords();
   for(let i=0;i<4;i++) await frame().locator('#btnAddCurrent').click();
   const chords=initial+4;

@@ -239,6 +239,19 @@ test('IT27 bridge exposes chords, setPatterns and auditionChord',async()=>{
     assert.throws(()=>h.call('auditionChord',{id:'missing'}),/chord/i);
   }
 });
+test('IT29 cube export and playback render chord patterns',async()=>{
+  const h=await open('cube');
+  const P=h.w.Harmonia.patterns, chords=h.call('chords');
+  h.call('setPatterns',{byChord:{[chords[0].id]:P.preset('travis'),[chords[1].id]:P.preset('rock-drive')},swing:30});
+  const want=(c,p)=>JSON.parse(JSON.stringify(P.renderChord(c,p,30))).map(e=>[e.startTick,e.durationTicks,e.midi,e.velocity]).sort((a,b)=>a[0]-b[0]||a[2]-b[2]);
+  const got=id=>live(h).noteEvents.filter(n=>n.chordId===id).map(n=>[n.startTick,n.durationTicks,n.midi,n.velocity]).sort((a,b)=>a[0]-b[0]||a[2]-b[2]);
+  assert.deepEqual(got(chords[0].id),want(chords[0],P.preset('travis')));
+  assert.deepEqual(got(chords[1].id),want(chords[1],P.preset('rock-drive')));
+  assert.ok(got(chords[2].id).length>0,'chords without a pattern keep the block voicing');
+  // Live playback builds its events from the same plan the export uses.
+  const plan=h.w.__CUBEDANCE_STUDIO__.resolveProjectPerformanceEvents({scope:'song',mode:'performance'});
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.events.filter(e=>e.chordId===chords[0].id).map(e=>[e.startTick,e.durationTicks,e.midi,e.velocity]).sort((a,b)=>a[0]-b[0]||a[2]-b[2]))),want(chords[0],P.preset('travis')));
+});
 test('IT28 setPatterns rejects unknown payload keys',async()=>{
   const h=await open('cube');
   assert.throws(()=>h.call('setPatterns',{byChord:{},swing:0,extra:1}),/payload/);

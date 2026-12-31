@@ -37,6 +37,39 @@ export function runtime(app) {
     replace('<option value="up">Arp Up</option>\n        <option value="down">Arp Down</option>','<option value="arpUp">Arp Up</option>\n        <option value="arpDown">Arp Down</option>');
     replace("    state.arpMode = s.arpMode || 'block';","    state.arpMode = ({up:'arpUp',down:'arpDown'})[s.arpMode] || s.arpMode || 'block';");
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
+    // Hosted chord patterns replace the block/arp voicing, so playback and export render the same events.
+    insert('      // Materialize authored chord voicing events with stable unique IDs',`      const hostedPattern = isPerf && !step.preserveImportedEvents && hostPatterns?.enabled && hostPatterns.byChord[step.id];
+      if (hostedPattern) {
+        const ownedIds = [];
+        Harmonia.patterns.renderChord({startTick: relStart, durationTicks: durTicks, midi: chordMidi}, hostedPattern, hostPatterns.swing).forEach((r, i) => {
+          const eid = \`ne_\${step.id}_\${i}\`;
+          maxTick = Math.max(maxTick, r.startTick + r.durationTicks);
+          ownedIds.push(eid);
+          emittedEventIds.add(eid);
+          events.push({
+            id: eid,
+            trackId: step.trackId || 'trk_chords',
+            sectionId: step.sectionId || \`sec_\${secKey}\`,
+            chordId: step.id,
+            role: 'performance',
+            origin: source,
+            startTick: r.startTick,
+            durationTicks: r.durationTicks,
+            midi: r.midi,
+            velocity: r.velocity,
+            channel: 0,
+            secKey,
+            stepIndex: sIdx
+          });
+        });
+        chordOwnedEventIds.set(step.id, ownedIds);
+        return;
+      }`);
+    // Auditioning a chord with a hosted pattern plays its rendered events, not the single-chord voicing.
+    replace("      AudioEngine.playChord(resolved.midi, Math.max(0.3, Math.min(3.5, exactDur)), state.arpMode, 0.8);",
+      "      if (hostedAudition(step.id)) return;\n      AudioEngine.playChord(resolved.midi, Math.max(0.3, Math.min(3.5, exactDur)), state.arpMode, 0.8);");
+    replace("() => AudioEngine.playChord(state.currentMidi, 1.25, state.arpMode, 0.8));",
+      "() => { if (!hostedAudition(state.currentStepId)) AudioEngine.playChord(state.currentMidi, 1.25, state.arpMode, 0.8); });");
   } else {
     replace("'tonnetz_composer_songs_v1'","'harmonia.tonnetz.songs.v1'");
     // The standalone instrument handler calls an undefined function and never switches.
