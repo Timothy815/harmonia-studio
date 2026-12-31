@@ -231,8 +231,9 @@ test('IT27 bridge exposes chords, setPatterns and auditionChord',async()=>{
       assert.equal(typeof c.style,'string');
     }
     assert.equal(new Set(chords.map(c=>c.id)).size,chords.length);
+    assert.deepEqual(h.call('chords').map(c=>c.id),chords.map(c=>c.id));
     const before=h.call('summary').revision;
-    h.call('setPatterns',{byChord:{[chords[0].id]:{v:1}},swing:0.2});
+    h.call('setPatterns',{byChord:{[chords[0].id]:{v:1,steps:[]}},swing:20});
     assert.ok(h.call('summary').revision>before);
     h.call('auditionChord',{id:chords[0].id});
     assert.throws(()=>h.call('auditionChord',{id:'missing'}),/chord/i);
@@ -243,5 +244,11 @@ test('IT28 setPatterns rejects unknown payload keys',async()=>{
   assert.throws(()=>h.call('setPatterns',{byChord:{},swing:0,extra:1}),/payload/);
   assert.throws(()=>h.call('setPatterns',{byChord:{}}),/payload/);
   assert.throws(()=>h.call('setPatterns',{byChord:[],swing:0}),/Invalid/);
+  assert.throws(()=>h.call('setPatterns',{byChord:{a:5},swing:0}),/Invalid/);
+  assert.throws(()=>h.call('setPatterns',{byChord:{a:{}},swing:0}),/Invalid/);
+  assert.throws(()=>h.call('setPatterns',{byChord:{'':{steps:[]}},swing:0}),/Invalid/);
+  assert.throws(()=>h.call('setPatterns',{byChord:{},swing:101}),/Invalid/);
+  assert.throws(()=>h.call('setPatterns',{byChord:{},swing:-1}),/Invalid/);
+  assert.equal(h.call('summary').dirty,false);
   assert.throws(()=>h.call('auditionChord',{id:1}),/Invalid/);
 });

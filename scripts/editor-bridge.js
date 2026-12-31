@@ -77,11 +77,13 @@
       // Replace the progression through the editor's own importer (docs/NATIVE_SYNC.md).
       chords:()=>editor.chords(),
       setPatterns({byChord,swing}) {
-        if (!byChord || typeof byChord!=='object' || Array.isArray(byChord) || !Number.isFinite(swing))
+        const plain=v=>v && typeof v==='object' && !Array.isArray(v);
+        if (!plain(byChord) || !Number.isFinite(swing) || swing<0 || swing>100 ||
+            !Object.entries(byChord).every(([k,v])=>k && plain(v) && Array.isArray(v.steps)))
           throw Error('Invalid patterns');
-        hostPatterns.enabled=true;
-        hostPatterns.byChord=byChord;
+        hostPatterns.byChord=JSON.parse(JSON.stringify(byChord));
         hostPatterns.swing=swing;
+        hostPatterns.enabled=true;
         changed();
         return summary();
       },
