@@ -50,6 +50,7 @@ try {
   assert.deepEqual(await original(),notes);
   for(const width of [320,390,768,1024,1280,1500]) {
     await page.setViewportSize({width,height:850});
+    await measure(page);
     const dimensions=await page.locator('#workspace nav').evaluate(node=>({
       fits:node.scrollWidth<=node.clientWidth,height:node.offsetHeight
     }));

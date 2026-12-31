@@ -6,7 +6,26 @@ const base='http://127.0.0.1:8732';
 const widths=[2048,1920,1440,1280,1024,768,390,320];
 const ready=page=>page.waitForSelector('#workspace:not(.busy) + #editors iframe:not([hidden])');
 
+async function stableLayout(page) {
+  await page.evaluate(async()=>{
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    const signature=()=>JSON.stringify([innerWidth,innerHeight,
+      ...[...document.querySelectorAll('#workspace nav, #workspace nav button, #editors')]
+        .map(node=>[node.getBoundingClientRect().toJSON(),node.offsetWidth,node.offsetHeight])]);
+    let previous,stable=0;
+    for(let i=0;i<60;i++) {
+      await frame();
+      const current=signature();
+      stable=current===previous?stable+1:0;
+      if(stable===3) return;
+      previous=current;
+    }
+    throw Error('Navigation did not settle');
+  });
+}
+
 export async function measure(page) {
+  await stableLayout(page);
   const result=await page.evaluate(()=>{
     const nav=document.querySelector('#workspace nav');
     const rect=el=>el.getBoundingClientRect();

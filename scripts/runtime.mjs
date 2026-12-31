@@ -16,11 +16,19 @@ export function runtime(app) {
   const guard=anchor=>insert(anchor,'    if (!hostAudio.allowed) return;');
   // Scope bridge and integration hooks to the editor's private closure.
   const end='})();\n</script>\n</body>';
-  replace(end,read('scripts/'+app+'.js')+'\n'+read('scripts/editor-bridge.js')+'\n'+end);
+  replace(end,['scripts/'+app+'.js','scripts/harmonic-view.js','scripts/editor-bridge.js'].map(read).join('\n')+'\n'+end);
   if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
+    replace('return { init, draw,', `return {
+      zoomShared(factor) { zoom=Math.max(.3,Math.min(4,zoom*factor)); draw(); },
+      panShared(direction) {
+        if(state.viewMode==='3d') yaw+=direction*.22;
+        else panX+=direction*30;
+        draw();
+      },
+      init, draw,`);
     replace("if (state.autoOrbit && state.viewMode === '3d' && !dragging)", "if (hostAudio.active && state.autoOrbit && state.viewMode === '3d' && !dragging)");
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
   } else {
@@ -38,6 +46,7 @@ export function runtime(app) {
       'function startIndependentPitchedVoice(voiceHandle, midi, velocityGain, trackId, channel) {',
       'const onMidiMessage = msg => {'
     ]) guard(anchor);
+    replace('Math.round(Number(midi) || 60)));\n    const vel =','Math.round(midi ?? 60)));\n    const vel =');
     // Track native destinations, including metronome and percussion.
     html=html.replace(/\.connect\((nativeCtx|clickCtx|ctx)\.destination\)/g,'.connect(hostAudio.output($1))');
     insert('step.beats = bVal === 1 ? 2 : (bVal === 2 ? 4 : 1);','        resizeOwnedNotes(step);');

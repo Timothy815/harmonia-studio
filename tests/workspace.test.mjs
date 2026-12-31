@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {host,JSDOM} from './host.mjs';
+import {challengingHarmony} from './harmony-fixture.mjs';
 
 test('workspace routes actual editor messages and retains two independent transfers',async()=>{
   const url='http://127.0.0.1:8732/harmonia-studio/?workspace';
@@ -9,7 +10,7 @@ test('workspace routes actual editor messages and retains two independent transf
   const w=dom.window, origin=w.location.origin;
   const byId=id=>w.document.getElementById(id);
   const errors=[], frames=[];
-  Object.assign(w,{isSecureContext:true,TextEncoder,TextDecoder,File});
+  Object.assign(w,{isSecureContext:true,TextEncoder,TextDecoder,File,structuredClone});
   w.addEventListener('error',e=>errors.push(e.error));
   const editors=byId('editors');
   const append=editors.append.bind(editors);
@@ -163,6 +164,48 @@ test('workspace routes actual editor messages and retains two independent transf
     assert.ok(!editors.children[1].hidden);
     const first=await frames[1];
     assert.equal(first.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,72);
+    await test('HD26–30 real hosted views retain selection and performance across 100 switches',async()=>{
+      const {harmony,progressions}=w.Harmonia;
+      const mse=challengingHarmony(w.Harmonia.cube.reference());
+      const fixture=harmony.create(project.identity.id,mse);
+      const authoritative=JSON.stringify(fixture.music);
+      const file=new File([JSON.stringify(fixture)],'fixture.harmonic-v1.json');
+      Object.defineProperty(byId('harmonyFile'),'files',{value:[file]});
+      byId('harmonyFile').dispatchEvent(new w.Event('change'));
+      await settle();
+      const document=progressions.list()[0];
+      assert.equal(JSON.stringify(document.music),authoritative);
+      const tone=(await frames[3]).w;
+      const chord=tone.document.getElementById('sharedChord');
+      chord.selectedIndex=1;
+      chord.dispatchEvent(new tone.Event('change'));
+      const selected=chord.value;
+      assert.equal(selected,fixture.music.chords[1].id);
+      tone.document.getElementById('sharedPlay').click();
+      for(let i=0;i<100;i++) {
+        await click(i%2?'tonnetz':'cube');
+        const app=(await frames[i%2?3:4]).w;
+        assert.equal(app.document.getElementById('sharedChord').value,selected);
+        assert.equal(project.view.documentId,document.id);
+      }
+      assert.equal(frames.length,5);
+      assert.equal(editors.querySelectorAll('iframe:not([hidden])').length,1);
+      assert.equal(JSON.stringify(progressions.read(document.id).music),authoritative);
+      assert.equal(progressions.read(document.id).revision,0);
+      assert.equal(tone.__TONNETZ_PLAYBACK_DEBUG__.activeVoiceHandles.length,0);
+      assert.equal(source(),before);
+      assert.equal(first.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,72);
+      assert.deepEqual(errors,[]);
+    });
+    await click('referenceHarmony');
+    const reference=w.Harmonia.progressions.list().at(-1);
+    assert.equal(reference.music.noteEvents.length,36);
+    await click('copyHarmony');
+    assert.match(byId('transferStatus').textContent,/Independent Tonnetz copy/);
+    const editable=await frames.at(-1);
+    editable.click('[data-td-shift="12"]');
+    assert.notEqual(editable.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,reference.music.noteEvents[0].midi);
+    assert.equal(w.Harmonia.progressions.read(reference.id).revision,0);
     assert.deepEqual(errors,[]);
   } finally {
     for(const editor of frames) (await editor).close();

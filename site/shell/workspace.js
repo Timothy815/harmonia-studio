@@ -11,8 +11,10 @@
       notice=setTimeout(()=>$('transferStatus').hidden=true,4500);
   }
   const destinations=[];
+  const sharedFrames=new Map(), selections=new Map(), saved=new Map();
+  let shared=null;
   let source, destination, active, pending, sending, busy=false;
-  const channels=()=>[source,...destinations].filter(Boolean);
+  const channels=()=>[source,...destinations,...sharedFrames.values()].filter(Boolean);
   $('workspace').hidden=false;
   document.body.classList.add('hosted');
   main.hidden=true;
@@ -25,6 +27,8 @@
 
   const {registry}=Harmonia;
   const project=Harmonia.project=Harmonia.createProject();
+  const harmony=Harmonia.harmony;
+  const progressions=Harmonia.progressions=harmony.store(project.identity.id);
   const icons={
     Compose:'M3 7h8M3 12h8M3 17h6M19 16V4l3 3M19 16a4 3 0 1 1-8 0 4 3 0 1 1 8 0',
     Harmony:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7 5l10 5',
@@ -170,18 +174,21 @@
     const origin=active?.receipt?.transfer.source || (editor==='preview' && pending?.source);
     $('provenance').textContent=origin?'Cube Dance '+origin.version+' · '+origin.title+' · revision '+origin.revision:'';
     const s=active?.status;
-    $('current').textContent=s ? s.title+(s.playing?' · Playing':'') : registry.get(editor)?.name || 'Exchange Preview';
+    $('current').textContent=s ? s.title+(active.sharedDocument?' · Shared view':'')+
+      (s.playing?' · Playing':'') : registry.get(editor)?.name || 'Exchange Preview';
     document.title=$('current').textContent+' · '+project.identity.title+' · Harmonia Studio';
-    $('dirty').textContent=channels().some(c=>c.status.dirty)?'●':'';
+    const dirty=[...channels().filter(c=>c.status.dirty).map(c=>c.status.title),
+      ...progressions.list().filter(d=>saved.get(d.id)!==d.revision).map(d=>d.title)];
+    $('dirty').textContent=dirty.length?'●':'';
     $('dirty').hidden=!$('dirty').textContent;
-    $('dirty').title=channels().filter(c=>c.status.dirty).map(c=>'Unsaved · '+c.status.title).join('\n');
+    $('dirty').title=dirty.map(title=>'Unsaved · '+title).join('\n');
     $('dirty').setAttribute('aria-label',$('dirty').title);
     $('preview').setAttribute('aria-pressed',String(editor==='preview'));
     $('preview').hidden=group!=='Harmony';
-    $('send').hidden=editor!=='cube' || !source;
+    $('send').hidden=editor!=='cube' || !source || !!active?.sharedDocument;
     $('back').hidden=!['tonnetz','preview'].includes(editor);
     $('documents').hidden=destinations.length<2;
-    $('native').hidden=$('export').hidden=!active;
+    $('native').hidden=$('export').hidden=!active || !!active.sharedDocument;
     $('original').hidden=!active?.receipt;
     $('revision').hidden=!active?.receipt?.transfer.source;
     $('approval').hidden=editor!=='preview' || !pending;
@@ -190,6 +197,14 @@
       $('documents').options[i].textContent=(i+1)+' · '+d.status.title+(d.status.dirty?' *':'');
     });
     $('documents').selectedIndex=destinations.indexOf(destination);
+    const picker=$('progressions');
+    const docs=progressions.list();
+    if(docs.length+1!==picker.length || docs.some((d,i)=>picker.options[i+1]?.text!==d.title))
+      picker.replaceChildren(new Option('Independent documents',''),...docs.map(d=>new Option(d.title,d.id)));
+    picker.value=shared?.id??'';
+    $('captureHarmony').disabled=!active || !!active.sharedDocument;
+    for(const id of ['renameHarmony','duplicateHarmony','removeHarmony','saveHarmony','copyHarmony'])
+      $(id).disabled=!shared;
   }
   async function run(action) {
     if(busy) return;
@@ -209,21 +224,38 @@
   }
   async function show(channel,id=channel?.app || 'preview') {
     if(active===channel && project.view?.editor===id) return;
-    if(active) {
-      active.status=await active.call('deactivate');
-      active.frame.hidden=true;
+    const previous=active;
+    if(previous) {
+      if(previous.sharedDocument) {
+        const {selection}=await previous.call('harmonicStatus');
+        if(selection) selections.set(previous.sharedDocument.id,selection);
+      }
+      previous.status=await previous.call('deactivate');
     }
+    try {
+      if(channel) {
+        const selection=selections.get(channel.sharedDocument?.id);
+        if(selection) await channel.call('harmonicSelect',{selection});
+        channel.status=await channel.call('activate');
+      }
+      project.select(id,channel?.documentId,channel?.sharedDocument);
+    } catch(error) {
+      if(channel) await channel.call('deactivate').catch(()=>{});
+      if(previous) previous.status=await previous.call('activate');
+      throw error;
+    }
+    if(previous) previous.frame.hidden=true;
     active=channel;
-    project.select(id,channel?.documentId);
     main.hidden=id!=='preview';
     $('planned').hidden=!!active || !main.hidden;
     $('plannedName').textContent=registry.get(id)?.name || '';
     $('editors').hidden=!active;
     if(active) {
       active.frame.hidden=false;
-      active.status=await active.call('activate');
+      // Hidden candidate canvases need one visible layout pass.
+      active.frame.contentWindow.dispatchEvent(new active.frame.contentWindow.Event('resize'));
     }
-    status(id==='preview'?(pending?.failures.length?'Blocked · '+pending.failures.join(', '):'Exchange Preview · independent copy'):
+    status(active?.sharedDocument?'Shared view · editing pending':id==='preview'?(pending?.failures.length?'Blocked · '+pending.failures.join(', '):'Exchange Preview · independent copy'):
       active?(pending?'Preview pending':'Independent · session only'):'Planned · standalone only');
     update();
   }
@@ -285,6 +317,7 @@
     keep(candidate);
     Harmonia.preview.reset('Transfer completed. The original remains independent.');
     await show(candidate);
+    leaveShared();
     status('Committed and verified · '+verified.sections+' sections · '+verified.chords+' chords · '+verified.notes+' notes');
   }
   async function download(kind) {
@@ -293,32 +326,136 @@
     const archived=kind==='original' || kind==='revision';
     const data=kind==='original' ? receipt.bytes :
       JSON.stringify(kind==='revision'?receipt.source.native:await channel.call(kind),null,2);
+    const title=archived?'Original-'+(receipt.source?.title||'Cube Dance'):channel.status.title;
+    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':'tonnetz');
+  }
+  function saveFile(data,title,suffix) {
     const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
     const link=document.createElement('a');
     link.href=url;
-    const title=archived?'Original-'+(receipt.source?.title||'Cube Dance'):channel.status.title;
-    link.download=title.replace(/[^a-z0-9_-]+/gi,'-')+'.'+
-      (kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':'tonnetz')+'.json';
+    link.download=title.replace(/[^a-z0-9_-]+/gi,'-')+'.'+suffix+'.json';
     link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
     status('Download requested · verify the file before closing');
   }
-  function navigate(id) {
-    return run(async()=>{
+  async function navigateTo(id,doc=shared) {
+      if(doc && ['cube','tonnetz'].includes(id)) {
+        await showShared(id,doc);
+        return;
+      }
       if(id==='cube' && !source) {
         source=await open('cube');
         source.documentId=project.register('cube');
       }
       if(id==='tonnetz' && !destination) keep(await open('tonnetz'));
       await show(id==='cube'?source:id==='tonnetz'?destination:null,id);
-    });
   }
+  function navigate(id) {
+    return run(()=>navigateTo(id));
+  }
+  async function showShared(app,doc) {
+    const cached=sharedFrames.get(app);
+    if(cached?.sharedDocument===doc) {
+      await show(cached);
+      return;
+    }
+    const candidate=await open(app);
+    const adapter=harmony.adapter(app);
+    await adapter.stage(candidate,doc,()=>progressions.read(doc.id));
+    candidate.documentId=doc.id;
+    candidate.sharedDocument=doc;
+    try {await show(candidate)}
+    catch(e) {candidate.dispose();throw e}
+    for(const [id,frame] of sharedFrames) {
+      if(frame.sharedDocument!==doc) {
+        frame.dispose();
+        sharedFrames.delete(id);
+      }
+    }
+    sharedFrames.set(app,candidate);
+  }
+  function harmonicEditor() {
+    return ['cube','tonnetz'].includes(project.view?.editor)?project.view.editor:'cube';
+  }
+  function leaveShared() {
+    shared=null;
+    for(const frame of sharedFrames.values()) frame.dispose();
+    sharedFrames.clear();
+  }
+  async function selectHarmony(doc) {
+    await navigateTo(harmonicEditor(),doc);
+    shared=doc;
+    if(!doc) leaveShared();
+  }
+  async function addHarmony(doc) {
+    const added=progressions.add(doc);
+    try {await selectHarmony(added)}
+    catch(e) {progressions.remove(added.id);throw e}
+  }
+  $('progressions').onchange=()=>run(()=>selectHarmony(progressions.read($('progressions').value)||null));
+  $('referenceHarmony').onclick=()=>run(()=>addHarmony(harmony.create(project.identity.id,Harmonia.cube.reference(),{app:'cube',reference:true})));
+  $('emptyHarmony').onclick=()=>run(()=>{
+    const name=window.prompt('Progression name','New progression')?.trim();
+    if(!name) return;
+    const mse=Harmonia.cube.reference();
+    for(const key of ['chords','noteEvents','sections','tracks','markers','automation','keySignatureMap']) mse[key]=[];
+    mse.metadata={title:name,ticksPerQuarter:960,totalDurationTicks:0,bpm:84};
+    mse.extensions={};
+    return addHarmony(harmony.create(project.identity.id,mse));
+  });
+  $('captureHarmony').onclick=()=>run(async()=>{
+    if(!active || active.sharedDocument) return;
+    await addHarmony(await harmony.adapter(active.app).read(active,project.identity.id));
+  });
+  $('renameHarmony').onclick=()=>run(async()=>{
+    const title=window.prompt('Progression title',shared.title)?.trim();
+    if(!title || title===shared.title) return;
+    const previous=shared;
+    const next=progressions.accept({id:shared.id,baseRevision:shared.revision,transaction:crypto.randomUUID(),
+      editor:'workspace',change:{type:'rename',title}});
+    try {await selectHarmony(next)}
+    catch(e) {progressions.rollback(previous,next);throw e}
+  });
+  $('duplicateHarmony').onclick=()=>run(()=>addHarmony(harmony.duplicate(shared)));
+  $('removeHarmony').onclick=()=>run(async()=>{
+    const doc=shared;
+    if(!window.confirm('Remove “'+doc.title+'” from this session?')) return;
+    await selectHarmony(null);
+    progressions.remove(doc.id);
+    selections.delete(doc.id);
+    saved.delete(doc.id);
+  });
+  $('saveHarmony').onclick=()=>run(()=>{
+    saveFile(JSON.stringify(shared,null,2),shared.title,'harmonic-v1');
+    saved.set(shared.id,shared.revision);
+  });
+  $('openHarmony').onclick=()=>$('harmonyFile').click();
+  $('harmonyFile').onchange=()=>run(async()=>{
+    const file=$('harmonyFile').files[0];
+    $('harmonyFile').value='';
+    if(!file) return;
+    if(file.size>32*1024*1024) throw Error('Shared file exceeds 32 MiB');
+    const doc=progressions.reopen(JSON.parse(await file.text()));
+    try {await selectHarmony(doc)}
+    catch(e) {progressions.remove(doc.id);throw e}
+  });
+  $('copyHarmony').onclick=()=>run(async()=>{
+    const transfer={transaction:crypto.randomUUID(),bytes:new TextEncoder().encode(JSON.stringify(harmony.exchange(shared)))};
+    const candidate=await open('tonnetz');
+    const {verified,snapshot}=await Harmonia.transfer.stage(candidate,transfer);
+    candidate.receipt={transfer,verified,snapshot};
+    keep(candidate);
+    await show(candidate);
+    leaveShared();
+    status('Independent Tonnetz copy · shared source retained');
+  });
   $('resume').onclick=$('back').onclick=()=>navigate('cube');
   $('preview').onclick=()=>navigate('preview');
   $('documents').onchange=()=>run(async()=>{
     menu();
     destination=destinations[$('documents').selectedIndex];
     await show(destination);
+    leaveShared();
   });
   $('send').onclick=()=>run(send);
   $('ack').onchange=update;
@@ -347,7 +484,7 @@
     active?.call('activate').catch(e=>status(e.message));
   };
   window.addEventListener('beforeunload',event=>{
-    if(pending || channels().some(c=>c.status.dirty)) {
+    if(pending || channels().some(c=>c.status.dirty) || progressions.list().some(d=>saved.get(d.id)!==d.revision)) {
       event.preventDefault();
       event.returnValue=true;
     }

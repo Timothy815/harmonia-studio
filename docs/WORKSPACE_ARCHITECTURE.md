@@ -22,6 +22,10 @@ flowchart TD
 - [channel.js](../site/shell/channel.js), [transfer.js](../site/shell/transfer.js) and the [Phase 3B runtime protocol](PHASE_3B.md) retain their source-window, origin, instance and transaction checks. Same-origin frames require trusted code. The session ID and document IDs are now separate from the bridge nonce.
 - [Phase 3C.1](PHASE_3C1.md) uses one workspace dropdown and contextual editor tabs. At smaller widths, actions move into a disclosure and tabs become a selector. Native buttons expose pressed state, names and focus rings. Escape returns focus to the trigger. Expanded mode retains stop and restore. Later consolidate editor branding and duplicate file/transport controls only after matching their shortcut, scope, selection, import-mode and accessibility behavior. Leave theory, canvas and transformation tools local.
 
+## Shared harmonic views
+
+Phase 3D adds a progression registry beside the independent native document registry. File selects a shared head. Cube Dance and Tonnetz then open cached, read-only views of that ID. The parent checks the head after staging and carries selected section and chord IDs across tabs. On a successful head change it releases the old shared frames. Native editable frames remain available from File. See [Phase 3D](PHASE_3D.md).
+
 ## Current session contract
 
 `Harmonia.project.identity` is immutable metadata with random ID, title, format session/1, timestamps and registry revision. Rename affects the session alone. Each registered native document has its own ID, editor, observed interaction revision, title, dirty flag and optional independent origin. Channel receipts hold accepted bytes, native snapshots and verification details. External examples have no local source ID. Observation rejects stale revisions. Selection validates editor ownership without incrementing project revision. A bridge interaction counter can advance on a click and cannot determine musical equivalence. The registry stores no duplicate music.

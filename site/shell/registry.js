@@ -46,10 +46,11 @@
       records.set(id,Object.freeze({...doc,revision,title,dirty}));
       commit();
     }
-    function select(editor,documentId=null) {
+    function select(editor,documentId=null,sharedDocument=null) {
       const tool=Harmonia.registry.get(editor);
       const group=editor==='preview'?'Harmony':tool?.group;
-      if(!group || (tool?.runtime ? records.get(documentId)?.app!==editor : documentId!==null))
+      if(!group || (tool?.runtime ? (sharedDocument ? sharedDocument.id!==documentId ||
+          sharedDocument.projectId!==project.id : records.get(documentId)?.app!==editor) : documentId!==null))
         throw Error('Invalid workspace selection');
       view=Object.freeze({group,editor,documentId});
       last.set(group,view);

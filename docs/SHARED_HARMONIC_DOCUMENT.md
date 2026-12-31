@@ -1,4 +1,6 @@
-# Shared harmonic document · proposed
+# Shared harmonic document
+
+Phase 3D implements version 1 and read-only projections. The [implemented format](PHASE_3D.md) covers the current workflow. The design below includes provisions for later editing.
 
 A project indexes multiple named progressions by durable UUID. Forking an experiment allocates fresh IDs and a lineage map to the source revision. Renaming or moving a chord keeps its ID. Never key a chord by symbol, tick or array position.
 

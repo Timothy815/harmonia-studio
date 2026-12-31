@@ -1,4 +1,6 @@
-# Synchronization strategy · design only
+# Synchronization strategy
+
+Phase 3D implements read-only heads, version-checked staging, stable selection and a rename transaction with rollback. The musical write protocol below is future work. See [Phase 3D](PHASE_3D.md) for the implemented workflow.
 
 ## Use MSE at the boundary
 

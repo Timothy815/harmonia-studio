@@ -19,6 +19,7 @@
     },
     stop() {
       this.allowed=false;
+      if(harmonic) harmonic.playing=false;
       for(const timer of this.timers) clearTimeout(timer);
       this.timers.clear();
       editor.stop();
@@ -41,7 +42,9 @@
     const envelope={protocol:'harmonia/1',app:editor.id,instance};
     const send=body=>parent.postMessage({...envelope,...body},origin);
     let revision=0, pending=null, accepted=false, dirty=false;
-    const summary=()=>({title:editor.title()||'Untitled',playing:!!editor.playing(),revision,dirty});
+    const summary=()=>({title:harmonic?.plan.mse.metadata.title||editor.title()||'Untitled',
+      playing:harmonic?.playing??!!editor.playing(),revision,dirty,
+      ...(harmonic?{selection:harmonic.selection}:{})});
     let previous='';
     function notify() {
       const value=summary(), next=JSON.stringify(value);
@@ -55,13 +58,15 @@
       revision++;
       notify();
     }
+    notifyHarmonic=notify;
     // Conservative: even changes to editor preferences might be part of a native save.
     for (const type of ['input','change','click','drop','keydown']) {
       document.addEventListener(type,()=>{
-        if (hostAudio.active) changed();
+        if (hostAudio.active && !harmonic) changed();
       },true);
     }
-    setInterval(notify,500);
+    const heartbeat=setInterval(()=>{if(hostAudio.active) notify()},500);
+    window.addEventListener('pagehide',()=>clearInterval(heartbeat),{once:true});
     const operations={
       summary, snapshot:editor.snapshot, export:editor.performance,
       activate() {
@@ -73,9 +78,30 @@
       stop() {hostAudio.stop();return summary()},
       panic() {hostAudio.stop();return summary()}
     };
+    Object.assign(operations,{
+      harmonicLoad({plan}) {
+        if(hostAudio.active || dirty || accepted || harmonic || !plan?.mse ||
+           !Array.isArray(plan.performance)) throw Error('Expected a fresh harmonic frame');
+        loadHarmonic(plan);
+        return summary();
+      },
+      harmonicRead() {
+        if(!harmonic) throw Error('No shared projection');
+        return {...harmonic.plan,geometry:harmonic.geometry,warnings:harmonic.warnings};
+      },
+      harmonicSelect({selection}) {
+        if(!harmonic || !selection || typeof selection.sectionId!=='string') throw Error('Invalid harmonic selection');
+        harmonic.select(selection);
+        return summary();
+      },
+      harmonicStatus() {
+        if(!harmonic) throw Error('No shared projection');
+        return {selection:harmonic.selection,timers:hostAudio.timers.size,events:harmonic.schedule,playing:harmonic.playing};
+      }
+    });
     if (editor.parse) Object.assign(operations,{
       preview({transaction,text}) {
-        if (hostAudio.active || accepted || dirty || typeof text!=='string' || text.length>8388608 ||
+        if (hostAudio.active || accepted || dirty || harmonic || typeof text!=='string' || text.length>8388608 ||
             typeof transaction!=='string' || !transaction) throw Error('Invalid staging request');
         const parsed=editor.parse(text);
         if (parsed.kind!=='mse') throw Error('Expected a performance exchange document');
@@ -106,7 +132,8 @@
       try {
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
-            Object.keys(payload).sort().join()!==({preview:'text,transaction',accept:'transaction'}[m.op]||''))
+            Object.keys(payload).sort().join()!==({preview:'text,transaction',accept:'transaction',
+              harmonicLoad:'plan',harmonicSelect:'selection'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});

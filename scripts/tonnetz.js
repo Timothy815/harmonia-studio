@@ -70,6 +70,49 @@
       if (!result.ok) throw Error('Tonnetz declined import');
       setTransposeMode('literal');
     },
+    harmonicImport:mse=>editor.commit(editor.parse(JSON.stringify(mse))),
+    harmonicGeometry(id,chord) {
+      const step=Object.values(state.sections).flat().find(s=>s.id===id);
+      if(!step) return {available:false};
+      const vertices=getStepGeometry(step).vertices;
+      const pcs=new Set((chord.resolvedMidiNotes??[]).map(m=>m%12));
+      const actual=new Set(vertices.map(v=>v.pc));
+      return {available:actual.size===pcs.size && [...actual].every(pc=>pcs.has(pc)),
+        inferred:!!step.geometryInferred,q:step.q,r:step.r,
+        custom:!!step.isCustom};
+    },
+    harmonicSelect(id) {
+      for(const [key,steps] of Object.entries(state.sections)) {
+        const index=steps.findIndex(step=>step.id===id);
+        if(index<0) continue;
+        document.getElementById('tonnetzCanvas').style.visibility='';
+        if(key!==state.activeSection) setActiveSection(key);
+        state.selectedStepIdx=index;
+        syncActiveStepFromProgression({play:false});
+        return;
+      }
+      editor.harmonicClear();
+    },
+    harmonicClear(){document.getElementById('tonnetzCanvas').style.visibility='hidden'},
+    harmonicZoom(factor) {
+      state.zoom=Math.min(1.85,Math.max(.35,state.zoom*factor));
+      renderCanvas();
+    },
+    harmonicPan(direction) {
+      state.panX+=direction*30;
+      renderCanvas();
+    },
+    harmonicVoice(note) {
+      const handle='shared_'+note.id;
+      if(!window.__TONNETZ_PLAYBACK_DEBUG__) window.__TONNETZ_PLAYBACK_DEBUG__={};
+      hostAudio.schedule(()=>startIndependentPitchedVoice(handle,note.midi,note.velocity/127,note.trackId,note.channel),1000*note.attack);
+      hostAudio.schedule(()=>releaseIndependentPitchedVoice(handle),1000*note.release);
+    },
+    harmonicUnlock() {
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      if(Audio && !nativeCtx) nativeCtx=new Audio();
+      if(nativeCtx?.state==='suspended') nativeCtx.resume();
+    },
     stop() {
       clearTimeout(earPlayTimer);
       stopProgressionPlayback();
@@ -77,7 +120,7 @@
     },
     arm() {
       if (limiterNode) limiterNode.toDestination();
-      if (!requestedTone && typeof Tone==='undefined') {
+      if (!harmonic && !requestedTone && typeof Tone==='undefined') {
         requestedTone=true;
         const script=document.createElement('script');
         script.src='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';

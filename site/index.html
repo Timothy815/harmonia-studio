@@ -6,19 +6,20 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Musical Exchange Preview · Harmonia Studio</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./studio.css?v=53ac833b92f06c51">
-<link rel="stylesheet" href="./shell/workspace.css?v=53ac833b92f06c51">
-<script defer src="./shared/exchange/session.js?v=53ac833b92f06c51"></script>
-<script defer src="./adapters/cube-runtime.js?v=53ac833b92f06c51"></script>
-<script defer src="./adapters/tonnetz-runtime.js?v=53ac833b92f06c51"></script>
-<script defer src="./adapters/route.js?v=53ac833b92f06c51"></script>
-<script defer src="./shared/exchange/validate.js?v=53ac833b92f06c51"></script>
-<script defer src="./shared/exchange/compare.js?v=53ac833b92f06c51"></script>
-<script defer src="./preview.js?v=53ac833b92f06c51"></script>
-<script src="./shell/transfer.js?v=53ac833b92f06c51" defer></script>
-<script src="./shell/registry.js?v=53ac833b92f06c51" defer></script>
-<script src="./shell/channel.js?v=53ac833b92f06c51" defer></script>
-<script src="./shell/workspace.js?v=53ac833b92f06c51" defer></script>
+<link rel="stylesheet" href="./studio.css?v=e86402dce81e5c9c">
+<link rel="stylesheet" href="./shell/workspace.css?v=e86402dce81e5c9c">
+<script defer src="./shared/exchange/session.js?v=e86402dce81e5c9c"></script>
+<script defer src="./adapters/cube-runtime.js?v=e86402dce81e5c9c"></script>
+<script defer src="./adapters/tonnetz-runtime.js?v=e86402dce81e5c9c"></script>
+<script defer src="./adapters/route.js?v=e86402dce81e5c9c"></script>
+<script defer src="./shared/exchange/validate.js?v=e86402dce81e5c9c"></script>
+<script defer src="./shared/exchange/compare.js?v=e86402dce81e5c9c"></script>
+<script defer src="./preview.js?v=e86402dce81e5c9c"></script>
+<script src="./shell/transfer.js?v=e86402dce81e5c9c" defer></script>
+<script src="./shell/registry.js?v=e86402dce81e5c9c" defer></script>
+<script src="./shell/harmony.js?v=e86402dce81e5c9c" defer></script>
+<script src="./shell/channel.js?v=e86402dce81e5c9c" defer></script>
+<script src="./shell/workspace.js?v=e86402dce81e5c9c" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -41,7 +42,24 @@
 <button id="export">Export MSE</button>
 <button id="original" hidden>Original MSE</button>
 <button id="revision" hidden>Source snapshot</button>
-<p>Session only · Save each editor separately. Transfers create independent copies.</p>
+<details id="harmonyFiles">
+<summary>Shared progressions</summary>
+<label>Progression <select id="progressions"><option value="">Independent documents</option></select></label>
+<div class="bar harmonic-actions">
+<button id="captureHarmony">Create from editor</button>
+<button id="referenceHarmony">Open shared reference</button>
+<button id="emptyHarmony">New empty</button>
+<button id="renameHarmony">Rename</button>
+<button id="duplicateHarmony">Duplicate</button>
+<button id="removeHarmony">Remove</button>
+<button id="saveHarmony">Download shared</button>
+<button id="openHarmony">Open shared file</button>
+<button id="copyHarmony">Open editable Tonnetz copy</button>
+</div>
+<input id="harmonyFile" type="file" accept=".json,application/json" hidden>
+<p>Shared views are read-only. Save a shared file for recovery.</p>
+</details>
+<p>Session only · Keep native or shared downloads. Transfers create independent copies.</p>
 <details><summary>Keyboard shortcuts</summary><p>Control + Shift with 1–5 selects a workspace in menu order. 6 opens the selector, 7 and 8 cycle editors, 9 toggles expanded mode and 0 stops all audio.</p></details>
 </div>
 <button id="workspaceMenu" aria-expanded="false" aria-controls="groups" title="Switch workspace · Ctrl Shift 6"></button>
