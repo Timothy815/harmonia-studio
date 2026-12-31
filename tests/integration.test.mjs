@@ -308,6 +308,21 @@ test('IT31 tonnetz audition and MIDI export render chord patterns',async()=>{
   sel.value='none'; sel.dispatchEvent(new h.w.Event('change',{bubbles:true}));
   assert.deepEqual(await exported(),[...want].sort((a,b)=>a[0]-b[0]||a[1]-b[1]),'pedal bass off: patterned notes only');
 });
+test('IT31b slash voicing leaves as-played chords exactly as played',async()=>{
+  const played=await open();
+  played.call('importHarmony',{text:JSON.stringify(ref)}); played.call('activate');
+  const snap=JSON.parse(JSON.stringify(played.call('snapshot')));
+  let forced=0;
+  const force=o=>{ if(!o||typeof o!=='object') return; if(Array.isArray(o)) return o.forEach(force);
+    if('bassPc' in o && 'beats' in o) { o.bassPc=1; forced++; } Object.values(o).forEach(force); };
+  force(snap);
+  assert.ok(forced>0,'snapshot carries steps');
+  const slashed=await open();
+  slashed.call('importHarmony',{text:JSON.stringify(snap)}); slashed.call('activate');
+  const own=slashed.call('chords'), base=played.call('chords');
+  assert.ok(base[0].asPlayed);
+  assert.deepEqual(JSON.parse(JSON.stringify(own.map(c=>c.midi))),JSON.parse(JSON.stringify(base.map(c=>c.midi))),'as-played notes are untouched by a slash bass');
+});
 test('IT28 setPatterns rejects unknown payload keys',async()=>{
   const h=await open('cube');
   assert.throws(()=>h.call('setPatterns',{byChord:{},swing:0,extra:1}),/payload/);

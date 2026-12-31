@@ -63,7 +63,8 @@
   // A slash chord's bass is part of its voicing, so every editor and export sounds it the same way.
   function slashVoicing(step, notes) {
     const bass=step?.bassPc;
-    if (bass===null || bass===undefined || !notes?.length || mod12(bass)===mod12(step.root)) return notes;
+    // As-played chords own their notes; leave them exactly as played.
+    if (bass===null || bass===undefined || !notes?.length || ownedNotes(step).length>0 || mod12(bass)===mod12(step.root)) return notes;
     const low=Math.min(...notes);
     if (mod12(low)===mod12(bass)) return notes;
     let b=pcToBassMidi(bass);
