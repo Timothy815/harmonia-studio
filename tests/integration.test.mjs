@@ -292,16 +292,21 @@ test('IT31 tonnetz audition and MIDI export render chord patterns',async()=>{
   let blob=null;
   h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';};
   h.w.HTMLAnchorElement.prototype.click=function(){};
-  h.click('#exportMidiBtn');
-  const bytes=new Uint8Array(await blob.arrayBuffer());
-  const ons=[]; let i=22, tick=0;
-  const vlq=()=>{let v=0,b;do{b=bytes[i++];v=v*128+(b&127);}while(b&128);return v;};
-  while(i<bytes.length){tick+=vlq();const st=bytes[i];if(st===0xFF){i+=3+bytes[i+2];continue;}
-    if(st===0xC0){i+=2;continue;}
-    if(st===0x90)ons.push([tick/480,bytes[i+1],bytes[i+2]]);
-    i+=3;}
-  const first=ons.filter(o=>o[0]<chords[0].durationTicks/960).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
-  assert.deepEqual(first,[...want,[0,bassMidi,90]].sort((a,b)=>a[0]-b[0]||a[1]-b[1]),'export has patterned notes plus a separate held bass');
+  const exported=async()=>{
+    h.click('#exportMidiBtn');
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    const ons=[]; let i=22, tick=0;
+    const vlq=()=>{let v=0,b;do{b=bytes[i++];v=v*128+(b&127);}while(b&128);return v;};
+    while(i<bytes.length){tick+=vlq();const st=bytes[i];if(st===0xFF){i+=3+bytes[i+2];continue;}
+      if(st===0xC0){i+=2;continue;}
+      if(st===0x90)ons.push([tick/480,bytes[i+1],bytes[i+2]]);
+      i+=3;}
+    return ons.filter(o=>o[0]<chords[0].durationTicks/960).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  };
+  assert.deepEqual(await exported(),[...want,[0,bassMidi,90]].sort((a,b)=>a[0]-b[0]||a[1]-b[1]),'pedal bass on: patterned notes plus a held bass');
+  // With the pedal bass off (and a chord slash bass or normal bass in play) a patterned chord has no extra bass.
+  sel.value='none'; sel.dispatchEvent(new h.w.Event('change',{bubbles:true}));
+  assert.deepEqual(await exported(),[...want].sort((a,b)=>a[0]-b[0]||a[1]-b[1]),'pedal bass off: patterned notes only');
 });
 test('IT28 setPatterns rejects unknown payload keys',async()=>{
   const h=await open('cube');

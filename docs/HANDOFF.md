@@ -28,6 +28,8 @@ On 2026-12-31 all three probes passed in Chromium. The sync probe builds chords 
 
 Unified per-chord patterns are complete: Cube Dance and Tonnetz play and export identical pattern notes (`tests/patterns-browser.mjs`; see docs/NATIVE_SYNC.md). The manual GarageBand and MuseScore 4 import check is still pending.
 
+Untracked possible flake: `tests/workspace-browser.mjs` exited 1 once in a batch run right after regeneration; three reruns passed and it has not reproduced.
+
 ## Next
 
 Circle of Fifths joins Harmony, then sending to Notation and Tablature, then Euclidean Rhythm, Signal Forge and Circle of Intervals. Preserve `standalone/`, `SHA256SUMS` and the baseline tag.

@@ -66,9 +66,11 @@
     const sorted=[...new Set(notes)].sort((a,b)=>a-b);
     const out=Harmonia.patterns.renderChord({startTick:0,durationTicks:Math.round(beats*960),midi:sorted},pattern,hostPatterns.swing)
       .map(e=>({offsetBeats:e.startTick/960,durBeats:e.durationTicks/960,notes:[e.midi],vel:e.velocity,hosted:true}));
-    // Cube emits the separate bass as its own held event, not as part of the pattern's note set.
-    if (bassMidi!==null && bassMidi!==undefined && bassMidi!==sorted[0])
-      out.push({offsetBeats:0,durBeats:beats,notes:[bassMidi],vel:90,hosted:true});
+    // Like Cube's separate pedal-bass option, a held bass sounds only while Tonnetz's own pedal bass is on;
+    // a chord's slash bass or the normal root bass is not added under a pattern.
+    const pedal=state.pedalBassPc!==null && state.pedalBassPc!==undefined ? pcToBassMidi(state.pedalBassPc) : null;
+    if (pedal!==null && pedal!==sorted[0])
+      out.push({offsetBeats:0,durBeats:beats,notes:[pedal],vel:90,hosted:true});
     return out;
   }
   let requestedTone=false;

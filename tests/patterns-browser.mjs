@@ -46,7 +46,7 @@ try {
   await page.locator('#patterns .pstep').first().waitFor();
   // Four or more chords; pedal bass and melody off so only patterned chord voicing is exported.
   const cubeIds=()=>frame().locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.map(c=>c.id));
-  while((await cubeIds()).length<5) await frame().locator('#btnAddCurrent').click();
+  while((await cubeIds()).length<6) await frame().locator('#btnAddCurrent').click();
   await frame().locator('body').evaluate(()=>{
     for(const [id,v] of [['selPedalBass','off'],['selMelody','off'],['selMidiMode','performance'],['selMidiScope','song']]) {
       const el=document.getElementById(id); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));
@@ -56,12 +56,12 @@ try {
   const list=await frame().locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.map(c=>({id:c.id,startTick:c.startTick,durationTicks:c.durationTicks,low:Math.min(...c.resolvedMidiNotes),asPlayed:!!c.asPlayed})));
   const ids=list.map(c=>c.id);
   for(let i=0;i<40&&!await page.evaluate(id=>!!Harmonia.patternStore.entry(id),ids[ids.length-1]);i++) await page.waitForTimeout(250);
-  assert.ok(ids.length>=5);
+  assert.ok(ids.length>=6);
   const state=()=>page.evaluate(ch=>JSON.parse(JSON.stringify(Harmonia.patternStore.toMse(ch))),list);
   const applied=await page.evaluate(ids=>{
     const S=Harmonia.patternStore, P=Harmonia.patterns, clone=o=>JSON.parse(JSON.stringify(o));
     const last=ids[ids.length-1];
-        // 1: a custom saved preset, 2: accents (locked), 3: triplet, 4: two bars.
+    // 1: a custom saved preset, 2: accents (locked), 3: triplet, 4: two bars.
     const saved=clone(P.preset('travis')); saved.steps=['B','3','2','4','B','3','H','4'];
     const pid=S.savePreset('Probe Pluck',saved);
     const lib=S.library().find(x=>x.id===pid);
@@ -69,6 +69,8 @@ try {
     const trip=P.resize(P.preset('quarter'),{subdiv:'3'}); trip.steps=['D','-','U','B','-','H','D','-','U','B','-','H'];
     const two=P.resize(P.preset('travis'),{bars:2}); two.steps[9]='H'; two.steps[12]='X';
     S.setPattern(ids[0],lib.pattern); S.setPattern(ids[1],accent,{lock:true}); S.setPattern(ids[2],trip); S.setPattern(ids[3],two);
+    // The Campfire source is the last chord; the chord before it holds a different pattern that Apply All must replace.
+    S.setPattern(ids[ids.length-2],P.preset('arp-up'));
     S.setPattern(last,P.preset('campfire'));
     S.swing=30;
     const before=ids.map(id=>JSON.stringify(S.entry(id).pattern));
@@ -76,7 +78,7 @@ try {
     const after=ids.map(id=>JSON.stringify(S.entry(id).pattern));
     return {before,after,locked:ids.map(id=>S.entry(id).locked),res,campfire:JSON.stringify(P.preset('campfire')),n:ids.length};
   },ids);
-  for(const i of [0,2,3]) {assert.notEqual(applied.after[i],applied.before[i],'unlocked chord '+i+' changed');assert.equal(applied.after[i],applied.campfire)}
+  for(const i of ids.map((_,i)=>i).filter(i=>i!==1&&i!==ids.length-1)) {assert.notEqual(applied.after[i],applied.before[i],'unlocked chord '+i+' changed');assert.equal(applied.after[i],applied.campfire)}
   assert.equal(applied.after[1],applied.before[1],'locked chord unchanged');
   assert.deepEqual(applied.locked.slice(0,4),[false,true,false,false]);
   // Wait until the editor and the shared head carry the patterns.
@@ -97,21 +99,10 @@ try {
   };
   const cubeBytes=await save('#btnExportMidi');
   await go('tonnetz');
+  await frame().locator('#pedalBassSelect').selectOption('none');
   const tonnetzBytes=await save('#exportMidiBtn');
   const cubeNotes=readMidi(cubeBytes);
-  // Patterns own only the chord voicing. Tonnetz also holds a separate root bass under each chord (Cube's pedal bass
-  // is off here), always below the chord's lowest note; remove exactly those notes, and check they are the held bass.
-  const tonnetzAll=readMidi(tonnetzBytes), tonnetzNotes=[];
-  let heldBass=0;
-  for(const n of tonnetzAll) {
-    const c=list.find(c=>Math.abs(n[0]-c.startTick/960)<1e-9);
-    if(c&&n[2]<c.low) {
-      assert.ok(Math.abs(n[1]-c.durationTicks/960)<1e-9&&n[3]===90,'held bass spans its chord: '+JSON.stringify(n));
-      heldBass++;
-    } else tonnetzNotes.push(n);
-  }
-  assert.ok(tonnetzAll.every(n=>n[2]>=Math.min(...list.map(c=>c.low))-24),'no stray low notes');
-  assert.ok(heldBass<=list.length);
+  const tonnetzNotes=readMidi(tonnetzBytes);
   assert.ok(cubeNotes.length>20,'cube exported pattern notes: '+cubeNotes.length);
   assert.deepEqual(tonnetzNotes,cubeNotes,'Cube and Tonnetz MIDI notes are identical');
   assert.ok(new Set(cubeNotes.map(n=>n[3])).size>=3,'velocities carry accents');
