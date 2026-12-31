@@ -25,3 +25,4 @@ coverage/
 
 # Hosted HTML copies generated from the verified baseline
 /site/editors/
+.superpowers/
