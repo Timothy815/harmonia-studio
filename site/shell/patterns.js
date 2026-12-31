@@ -70,7 +70,7 @@
       let list, velocity = vel, spread = false;
       if (act === 'D') { list = notes; spread = true; }
       else if (act === 'U') { list = [...notes].reverse(); spread = true; velocity = vel - 8; }
-      else if (act === 'H') list = notes.slice(-3);
+      else if (act === 'H') list = notes.length <= 2 ? [notes[notes.length - 1]] : notes.slice(Math.max(1, notes.length - 3));
       else if (act === 'X') {
         notes.slice(0, 3).forEach(m => {
           const d = Math.min(MUTE_DUR, end - t);

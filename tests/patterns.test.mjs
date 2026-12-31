@@ -121,3 +121,12 @@ test('resize keeps onsets', () => {
   const two = P.resize(p, {bars: 2});
   assert.deepEqual(J(two.steps), [...p.steps, ...p.steps]);
 });
+
+test('High plays the upper notes above the bass', () => {
+  const h = midi => J(P.renderChord({startTick: 0, durationTicks: 3840, midi}, mk(['H', '.', '.', '.', '.', '.', '.', '.']), 0)).map(e => e.midi);
+  assert.deepEqual(h([60, 64, 67]), [64, 67]);
+  assert.deepEqual(h([48, 60, 64, 67]), [60, 64, 67]);
+  assert.deepEqual(h([48, 60, 64, 67, 71]), [60, 64, 67, 71].slice(1));
+  assert.deepEqual(h([60, 67]), [67]);
+  assert.deepEqual(h([60]), [60]);
+});
