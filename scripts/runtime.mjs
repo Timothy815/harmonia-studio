@@ -95,6 +95,13 @@ export function runtime(app) {
     // A shared chord lasts any whole number of beats; the native bars control still offers ½, 1 and 2.
     replace('bars: [0.5, 1, 2].includes(s.bars) ? s.bars : 1,','bars: Number.isInteger(s.bars*4) && s.bars > 0 ? s.bars : 1,');
     replace('bars: [0.5, 1, 2].includes(snappedBars) ? snappedBars : 1,','bars: Number.isInteger(snappedBars*4) && snappedBars > 0 ? snappedBars : 1,');
+    // The piece's meter (scripts/fifths.js setMeter) sets the MusicXML bar length, time signature and MIDI meta.
+    replace('      const MEASURE_TICKS_16 = 16;','      const MEASURE_TICKS_16 = Math.round(CanonicalTimelineResolver.measureTicks(state.timeSignature) / 240);');
+    replace('          const totalTicks16 = Math.max(4, Math.round((slot.bars || 1) * 16));','          const totalTicks16 = Math.max(4, Math.round((slot.bars || 1) * MEASURE_TICKS_16));');
+    replace('          out.push(`        <time><beats>4</beats><beat-type>4</beat-type></time>`);',
+      '          out.push(`        <time><beats>${state.timeSignature?.numerator || 4}</beats><beat-type>${state.timeSignature?.denominator || 4}</beat-type></time>`);');
+    replace('        0x00, 0xFF, 0x51, 0x03, (mpqn >> 16) & 0xFF, (mpqn >> 8) & 0xFF, mpqn & 0xFF\n      ];',
+      '        0x00, 0xFF, 0x51, 0x03, (mpqn >> 16) & 0xFF, (mpqn >> 8) & 0xFF, mpqn & 0xFF\n      ];\n      const hostTs = state.timeSignature || {};\n      if ((hostTs.numerator || 4) !== 4 || (hostTs.denominator || 4) !== 4)\n        trkBytes.push(0x00, 0xFF, 0x58, 0x04, hostTs.numerator, Math.log2(hostTs.denominator), 24, 8);');
     // The shared pattern drawer plays patterned chords (scripts/fifths.js); the rest play natively.
     replace('      const pushNativeSlotEvents = (cp, relStartTick) => {\n        const slot = cp.slot;',
       '      const pushNativeSlotEvents = (cp, relStartTick) => {\n        const hosted = hostedPlaybackEvents(cp, relStartTick, capo);\n        if (hosted) { events.push(...hosted); return; }\n        const slot = cp.slot;');

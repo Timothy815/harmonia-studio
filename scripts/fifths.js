@@ -266,7 +266,7 @@
         tieStart:ev.tieStart,mute:ev.kind==='mute',rec:n,tonicPc,modeKey});
     }
     hosted.forEach(seg=>notes.push(...hostSegNotes(seg)));
-    const measureTicks=3840, spell=(n)=>midiToSpelledPitch(n.midi,n.tonicPc,n.modeKey,state.spellingPref);
+    const measureTicks=CanonicalTimelineResolver.measureTicks(state.timeSignature), spell=(n)=>midiToSpelledPitch(n.midi,n.tonicPc,n.modeKey,state.spellingPref);
     const staff=(staffNum,firstVoice)=>{
       const own=staffNum===2?notes.filter(n=>n.rec.tabStr!==null):notes;
       own.sort((a,b)=>a.start-b.start||b.dur-a.dur||a.midi-b.midi);
@@ -330,6 +330,13 @@
   }
   const editor = {
     id:'fifths', version:'5.1.3',
+    // The piece's meter from the pattern drawer. Chord lengths stay in bars, so they need no conversion.
+    setMeter(meter) {
+      const ts=state.timeSignature||{};
+      if (ts.numerator===meter[0] && ts.denominator===meter[1]) return;
+      state.timeSignature={numerator:meter[0],denominator:meter[1]};
+      renderAll();
+    },
     title:()=>state.projectTitle, playing:()=>state.playMode!=='stopped',
     // The row the shared pattern drawer must stop above.
     transport:()=>document.getElementById('playProgBtn')?.parentElement,

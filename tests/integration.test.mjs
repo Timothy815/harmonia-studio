@@ -1412,3 +1412,48 @@ test('IT-M4 a 4/4 setMeter with no lengths leaves both exports unchanged',async(
     assert.deepEqual(stable(live(h)),before);
   }
 });
+
+// Each measure's length in ticks: the first voice's note and forward durations, chord notes counted once.
+function measureLengths(xml) {
+  const div=Number(xml.match(/<divisions>(\d+)<\/divisions>/)[1]);
+  return [...xml.matchAll(/<measure number="\d+"[^>]*>([\s\S]*?)<\/measure>/g)].map(([,body])=>{
+    let t=0;
+    for (const [,fwd,n] of body.split('<backup>')[0].matchAll(/<forward>\s*<duration>(\d+)<\/duration>|<note[ >]([\s\S]*?)<\/note>/g))
+      if (fwd) t+=Number(fwd); else if (!n.includes('<chord/>')) t+=Number(n.match(/<duration>(\d+)/)[1]);
+    return t*960/div;
+  });
+}
+test('IT-M5 fifths setMeter exports 3/4 exchange, MusicXML and MIDI',async()=>{
+  for (const patterned of [false,true]) {
+    const h=await open('fifths');
+    h.call('activate');
+    h.call('setMeter',{meter:[3,4],lengths:null});
+    const chords=h.call('chords');
+    assert.ok(chords.length>=2);
+    if (patterned) h.call('setPatterns',{byChord:{[chords[0].id]:h.w.Harmonia.patterns.preset('w-waltz')},swing:0});
+    const doc=live(h);
+    assert.equal(doc.timeSignatureMap[0].numerator,3);
+    assert.deepEqual(doc.chords.map(c=>c.durationTicks),chords.map(()=>2880));
+    const xml=await fifthsXml(h);
+    assert.match(xml,/<beats>3<\/beats>/);
+    assert.deepEqual(measureLengths(xml),chords.map(()=>2880),'one 3-beat measure per chord'+(patterned?' (patterned)':''));
+    assert.ok(hasMeta(await midiBytes(h,'#exportMidiBtn'),[0xFF,0x58,0x04,3,2]),'MIDI carries a 3/4 time signature');
+    assert.deepEqual(h.errors,[]);
+  }
+});
+test('IT-M6 fifths patterned playback in 3/4 keeps each chord inside its bar',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  h.call('setMeter',{meter:[3,4],lengths:null});
+  const P=h.w.Harmonia.patterns, chords=h.call('chords');
+  assert.deepEqual(chords.map(c=>[c.startTick,c.durationTicks]),chords.map((_,i)=>[i*2880,2880]),'chords are one 3/4 bar each');
+  h.call('setPatterns',{byChord:Object.fromEntries(chords.map(c=>[c.id,P.preset('w-waltz')])),swing:0});
+  const notes=h.w.buildTimelineEvents().filter(e=>e.kind==='note');
+  chords.forEach((c,i)=>{
+    const lo=i*2880, hi=lo+2880, mine=notes.filter(e=>e.tick>=lo && e.tick<hi);
+    assert.ok(mine.some(e=>e.tick===lo),'chord '+i+' starts at '+lo);
+    assert.deepEqual([...new Set(mine.map(e=>e.tick-lo))].sort((a,b)=>a-b),[0,960,1920],'waltz onsets in bar '+i);
+    for (const e of mine) assert.ok(e.tick+e.durationTicks<=hi,'note at '+e.tick+' ends by '+hi);
+  });
+  assert.deepEqual(h.errors,[]);
+});
