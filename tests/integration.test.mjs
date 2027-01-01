@@ -1094,6 +1094,23 @@ const transposeCard=(f,pc)=>{
 };
 const firstSlot=f=>JSON.parse(JSON.stringify(f.w.eval('CanonicalTimelineResolver').resolveProjectTimeline(f.w.eval('state'),'all').chordPlacements[0].slot));
 
+test('without a capo a received fingering keeps its typed chord name',async()=>{
+  const src=await open('fifths');
+  src.call('activate');
+  const doc=Harmonia.harmonySync.progression(src.call('export'));
+  const c=firstChord(doc);
+  const record={v:1,midis:[48,52,55,60,64],frets:[null,3,2,0,1,0],key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
+  Object.assign(c,{symbol:'Cmaj',rootPitchClass:0,bassPitchClass:0,pitchClasses:[0,4,7],resolvedMidiNotes:[...record.midis],
+    extensions:{...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}}});
+  const f=await open('fifths');
+  f.call('activate');
+  f.call('importHarmony',{text:JSON.stringify(doc)});
+  assert.equal(f.w.eval('state').capo,0);
+  assert.deepEqual(fingeredOut(f),record);
+  assert.equal(firstSlot(f).customSymbol,'Cmaj');
+  assert.equal(f.call('chords')[0].symbol,'Cmaj');
+});
+
 test('hosted fifths transpose keeps the fingered shape',async()=>{
   const {f,record}=await fifthsOpenC();
   transposeCard(f,2);

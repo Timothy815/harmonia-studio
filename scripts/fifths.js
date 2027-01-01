@@ -384,7 +384,8 @@
         Object.assign(slot,{customVoicing:true,midis:f.midis.map(m=>m-shift),frets:mapped.frets.map(x=>x===null ? null : x-shift)});
         // The shared root and spelling sound. A written chord goes back to its shape root and name, which
         // the export moves up by the capo again; a baked chord keeps the shared spelling, as hostVoice does.
-        syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:!written});
+        // Without a capo the shape is the sounding chord, so its shared name stays too.
+        syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:!written || !capo});
         Object.assign(slot,{capoBakedIn:!written,unplayableNotes:mapped.unplayable.map(m=>m-shift)});
         hostMarkKeyboard(slot,!f.frets);
         if (written) Object.assign(slot,{rootPc:mod12(slot.rootPc-capo),detectedName:null});
