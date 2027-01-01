@@ -59,6 +59,7 @@
 #planned button { margin-top:22px }
 #editors { flex:1; min-height:0; position:relative }
 #editors iframe { width:100%; height:100%; border:0; display:block; position:absolute; inset:0 }
+#editors iframe.dialog { z-index:4 }
 #workspace.busy :is(button:not(#panic),select,label) { pointer-events:none; opacity:.6 }
 .expanded #workspace nav>:not(#panic,#expand,#dirty) { display:none }
 .expanded #workspace nav { justify-content:flex-end; height:34px }

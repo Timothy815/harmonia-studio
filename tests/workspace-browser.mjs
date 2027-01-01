@@ -58,15 +58,19 @@ async function bottomStack(browser) {
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.setDefaultTimeout(25000);
-  const docks={cube:{dock:'#bottomDock',own:'#btnToggleDock'},tonnetz:{dock:'footer.piano-dock',own:'#dockCollapseBtn'}}, seen=[];
-  const measure=sel=>page.evaluate(({dock,own})=>{
+  const docks={cube:{dock:'#bottomDock',own:'#btnToggleDock',canvas:'#graphCanvas'},tonnetz:{dock:'footer.piano-dock',own:'#dockCollapseBtn',canvas:'#tonnetzCanvas'}}, seen=[];
+  const measure=sel=>page.evaluate(({dock,own,canvas})=>{
     const frame=document.querySelector('#editors iframe:not([hidden])'), f=frame.getBoundingClientRect(), doc=frame.contentDocument;
     const root=document.querySelector('#patterns'), body=root.querySelector('.pbody');
     const bar=root.getBoundingClientRect().top, drawer=body.hidden ? null : body.getBoundingClientRect();
     const d=dock && doc.querySelector(dock).getBoundingClientRect();
     const content=dock && doc.querySelector('.workspace').getBoundingClientRect();
     const button=root.querySelector('.pdock');
-    return {bar,frameBottom:f.bottom,drawerTop:drawer?.top,drawerBottom:drawer?.bottom,
+    // The drawing's pixels keep its box's proportions, so nothing is stretched or squeezed.
+    const c=canvas && doc.querySelector(canvas), cb=c?.getBoundingClientRect();
+    // Below Cube's own minimum drawing size (300 by 240) its pixels cannot follow the box.
+    const drawn=c ? {pixels:c.width/c.height,box:cb.width/cb.height,tall:cb.width>=300 && cb.height>=240} : null;
+    return {bar,drawn,frameBottom:f.bottom,drawerTop:drawer?.top,drawerBottom:drawer?.bottom,
       dockTop:d && f.top+d.top,dockBottom:d && f.top+d.bottom,contentBottom:content && f.top+content.bottom,
       collapsed:dock && doc.querySelector(dock).classList.contains('collapsed'),
       button:!!button && !button.hidden && button.offsetParent!==null,expanded:button?.getAttribute('aria-expanded'),
@@ -94,7 +98,8 @@ async function bottomStack(browser) {
             m=await measure(sel);
             ok=near(m.frameBottom,m.bar) && !m.own && (drawerOpen ? Number.isFinite(m.drawerTop) : m.drawerTop===undefined);
             if(sel.dock) ok&&=m.button && m.expanded===String(dockOpen) && m.collapsed===!dockOpen && near(m.dockBottom,m.bar) &&
-              (drawerOpen ? near(m.drawerBottom,m.dockTop) && near(m.contentBottom,m.drawerTop) : near(m.contentBottom,m.dockTop));
+              (drawerOpen ? near(m.drawerBottom,m.dockTop) && near(m.contentBottom,m.drawerTop) : near(m.contentBottom,m.dockTop)) &&
+              (!m.drawn.tall || Math.abs(m.drawn.pixels/m.drawn.box-1)<0.02);
             else ok&&=!m.button && (!drawerOpen || near(m.drawerBottom,m.bar));
             if(ok) break;
           }
@@ -105,6 +110,36 @@ async function bottomStack(browser) {
     }
     assert.deepEqual(errors,[]);
     console.log('drawer and dock stack with no gap: '+seen.join(', '));
+  } finally {await page.close()}
+}
+// An editor's dialog, such as Tonnetz Analyze, opens above the shared drawer and the drawer returns when it closes.
+async function dialogsOverDrawer(browser) {
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(25000);
+  // What the shell shows at the middle of the drawer: the editor frame or the drawer itself.
+  const onTop=()=>page.evaluate(()=>{
+    const r=document.querySelector('#patterns .pbody').getBoundingClientRect();
+    return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.tagName==='IFRAME' ? 'editor' : 'drawer';
+  });
+  const settle=async want=>{let v; for(let i=0;i<30;i++){v=await onTop(); if(v===want) break; await page.waitForTimeout(100)} return v};
+  try {
+    await page.goto('http://127.0.0.1:8732/?workspace');
+    await page.waitForSelector('#workspace:not(.busy) + #editors iframe:not([hidden])');
+    await page.click('#tonnetz');
+    await page.waitForSelector('#workspace:not(.busy) #tonnetz[aria-pressed=true]',{state:'attached'});
+    await page.locator('#patterns .pbody').waitFor();
+    if(await page.locator('.ptoggle').getAttribute('aria-expanded')!=='true') await page.click('.ptoggle');
+    assert.equal(await settle('drawer'),'drawer','the drawer sits over the editor normally');
+    const frame=page.frameLocator('#editors iframe:not([hidden])');
+    await frame.locator('#analyzerBtn').click();
+    await frame.locator('#analyzerModal.open').waitFor();
+    assert.equal(await settle('editor'),'editor','Analyze opens above the drawer');
+    await frame.locator('#closeAnalyzerModalBtn').click();
+    assert.equal(await settle('drawer'),'drawer','the drawer returns when Analyze closes');
+    assert.deepEqual(errors,[]);
+    console.log('editor dialogs open above the drawer');
   } finally {await page.close()}
 }
 // The piece's meter follows every switch, a reload and a file open; the exchange's own meter wins.
@@ -328,6 +363,7 @@ try {
   await threeEditors(browser);
   await transportsClear(browser);
   await bottomStack(browser);
+  await dialogsOverDrawer(browser);
   await reverbSlider(browser);
   await meterTravels(browser);
 } finally {await browser.close()}

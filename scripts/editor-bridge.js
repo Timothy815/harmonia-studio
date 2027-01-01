@@ -183,6 +183,27 @@
     if (dockToggle) dockToggle.style.display='none';
     // The dock accordions open and shut; tell the shell so the drawer follows it.
     if (editor.dock?.() && window.ResizeObserver) new ResizeObserver(()=>send({type:'layout'})).observe(editor.dock());
+    // Editors size their drawings on a window resize only; the drawer and dock change a drawing's box without one.
+    if (window.ResizeObserver) {
+      let queued=false;
+      const redraw=new ResizeObserver(()=>{
+        if (queued) return;
+        queued=true;
+        requestAnimationFrame(()=>{queued=false;window.dispatchEvent(new Event('resize'))});
+      });
+      for (const canvas of document.querySelectorAll('canvas')) redraw.observe(canvas);
+    }
+    // An open dialog must sit above the shell's drawer, so report when one opens or closes.
+    let dialog=false, checking=false;
+    const shown=el=>el.getClientRects().length>0 && getComputedStyle(el).visibility!=='hidden';
+    const checkDialog=()=>{
+      checking=false;
+      const open=[...document.querySelectorAll('.modal-backdrop,[aria-modal="true"],dialog[open]')].some(shown);
+      if (open!==dialog) send({type:'dialog',value:{open:dialog=open}});
+    };
+    // Closing a window empties its document; a frame requested then would run on a window that is gone.
+    new MutationObserver(()=>{if(!checking && window.document){checking=true;requestAnimationFrame(checkDialog)}})
+      .observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','hidden','open']});
     const identity={version:editor.version,capabilities,...summary()};
     let last=0;
     window.addEventListener('message',event=>{

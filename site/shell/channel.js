@@ -37,6 +37,9 @@
         onBeat?.(channel,m.value);
       } else if(m.type==='layout' && channel.identity) {
         onLayout?.(channel);
+      } else if(m.type==='dialog' && channel.identity && typeof m.value?.open==='boolean') {
+        // An editor dialog lifts the frame above the shell's drawer until it closes.
+        frame.classList.toggle('dialog',m.value.open);
       } else if (requests.has(m.id) && ['result','error'].includes(m.type)) {
         const request=requests.get(m.id);
         requests.delete(m.id);
