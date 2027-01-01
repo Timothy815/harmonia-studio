@@ -202,6 +202,8 @@ try {
       out.cube=midiRows(await download('#btnExportMidi'));
       await to('tonnetz');
       out.tonnetz=midiRows(await download('#exportMidiBtn'));
+      await to('tab');
+      out.tab=midiRows(await download('#exportMidiBtn'));
       return out;
     };
     const slots=()=>inFrame(()=>CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements
@@ -221,6 +223,7 @@ try {
     assert.deepEqual(out.cube,out.fifths,label+': Cube and Circle of Fifths MIDI are identical');
     assert.deepEqual(out.tonnetz,out.fifths,label+': Tonnetz and Circle of Fifths MIDI are identical');
     assert.deepEqual(out.workspace,out.fifths,label+': the workspace Export carries the same notes');
+    assert.deepEqual(out.tab,out.cube,label+': Tablature and Cube MIDI are identical');
   };
   // Chords at these starts sound only their fingered notes.
   const soundsFingered=(rows,records,label)=>{

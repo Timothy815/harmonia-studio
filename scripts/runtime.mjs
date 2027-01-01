@@ -176,6 +176,20 @@ export function runtime(app) {
     if (html.split("'TablatureStudioDB'").length!==3) throw Error('Expected two IndexedDB names');
     html=html.replaceAll("'TablatureStudioDB'","'harmonia.tab.db'");
     for(const anchor of ['    ensureContext() {','  function startPlayback(fromStart = false) {']) guard(anchor);
+    // The linked chord track sounds the shared pattern rows (scripts/tab.js chordPart), not its tab beats.
+    // initRun builds its timeline here first; the MIDI export resolves its events below.
+    replace('      const events = (perf.noteEvents || []).map((ev, idx) => {','      const events = hostNoteEvents(perf.noteEvents || []).map((ev, idx) => {');
+    insert("      const perf = TimelineResolver.resolveProjectPerformanceEvents({ scope: 'entire' });\n      const activeTrack = (state.tracks || [])[state.activeTrackIdx] || getActiveTrack();",
+      '      perf.noteEvents = hostNoteEvents(perf.noteEvents);');
+    // The pattern rows already carry the drawer's swing; Tablature adds no swing or humanize to them.
+    replace('        const allowHumanize = opts.deterministic ? false : !!state.humanize;','        const allowHumanize = hostExact(ev) || opts.deterministic ? false : !!state.humanize;');
+    replace("        const allowSwing = opts.deterministic ? false : (safeFiniteNum(state.swing, 0, 0, 100) > 0 || state.drumGroove === 'blues');",
+      "        const allowSwing = hostExact(ev) || opts.deterministic ? false : (safeFiniteNum(state.swing, 0, 0, 100) > 0 || state.drumGroove === 'blues');");
+    // Hosted, the page opens empty (no demo riff) and the shared progression wins over a late IndexedDB restore.
+    replace("      const idbJson = await loadFromIndexedDB();\n      if (idbJson && tryRestoreFromJson(idbJson)) loaded = true;",
+      "      const idbJson = await loadFromIndexedDB();\n      if (hostProgression) loaded = true;\n      else if (idbJson && tryRestoreFromJson(idbJson)) loaded = true;");
+    replace("      const ms = parseMarkup(PRESETS.smoke.markup, 6);\n      state.tracks = [makeTrack('t1', 'Lead Guitar', 'guitar', 'electric', ms)];",
+      "      state.tracks = [makeTrack('t1', 'Lead Guitar', 'guitar', 'electric')];");
   } else if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");

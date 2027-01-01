@@ -13,8 +13,8 @@
   const destinations=[];
   let source, circle, tabEditor, linked, destination, active, pending, sending, queuedEditor, busy=false;
   const channels=()=>[source,circle,tabEditor,...destinations].filter(Boolean);
-  // Cube Dance, the linked Tonnetz and Circle of Fifths share one progression; transferred copies stay independent.
-  const synced=c=>!!c && (c===source || c===linked || c===circle);
+  // Cube Dance, the linked Tonnetz, Circle of Fifths and Tablature share one progression; transferred copies stay independent.
+  const synced=c=>!!c && (c===source || c===linked || c===circle || c===tabEditor);
   $('workspace').hidden=false;
   document.body.classList.add('hosted');
   main.hidden=true;
@@ -490,7 +490,7 @@
         circle=await open('fifths');
         circle.documentId=project.register('fifths');
       }
-      // Tablature is a live-linked editor; it does not yet join the shared progression.
+      // Tablature joins the shared progression on its linked chord track; show() imports the head on entry.
       if(id==='tab' && !tabEditor) {
         tabEditor=await open('tab');
         tabEditor.documentId=project.register('tab');
@@ -511,7 +511,7 @@
   // A File-menu change to the head: keep the active editor's edits as a revision first.
   function revise(change) {
     return run(async()=>{
-      if(!synced(active)) throw Error('Open Cube Dance, Tonnetz or Circle of Fifths first');
+      if(!synced(active)) throw Error('Open Cube Dance, Tonnetz, Circle of Fifths or Tablature first');
       await sync.leave(active.app,active.call);
       await change(active);
     });
