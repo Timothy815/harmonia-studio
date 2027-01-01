@@ -105,9 +105,7 @@ export async function layouts(page,phase) {
       if(width<720) await page.click('#editorMenu');
       await page.click('#'+id);
       await page.waitForSelector('#workspace:not(.busy) #'+id+'[aria-pressed=true]',{state:'attached'});
-      if(id==='fifths') {
-        assert.match(await page.locator('#planned').innerText(),/planned/i);
-      } else await ready(page);
+      await ready(page);
       assert.equal(await measure(page),height);
     }
     await page.click('#expand');

@@ -4,8 +4,9 @@ import {pathToFileURL} from 'node:url';
 
 const read = name => readFileSync(new URL('../'+name,import.meta.url),'utf8');
 export function runtime(app) {
-  if (!['cube','tonnetz'].includes(app)) throw Error('Unknown editor');
-  const [digest,path] = read('SHA256SUMS').split('\n').find(line=>line.includes('standalone/'+app)).split('  ');
+  if (!['cube','tonnetz','fifths'].includes(app)) throw Error('Unknown editor');
+  const baseline={fifths:'circle_of_fifths'}[app] || app;
+  const [digest,path] = read('SHA256SUMS').split('\n').find(line=>line.includes('standalone/'+baseline)).split('  ');
   let html=read(path);
   if(createHash('sha256').update(html).digest('hex')!==digest) throw Error('Unrecognized baseline '+path);
   function replace(from,to) {
@@ -15,8 +16,37 @@ export function runtime(app) {
   const insert=(anchor,code)=>replace(anchor,anchor+'\n'+code);
   const guard=anchor=>insert(anchor,'    if (!hostAudio.allowed) return;');
   // Scope bridge and integration hooks to the editor's private closure.
-  const end='})();\n</script>\n</body>';
-  if (app==='cube') {
+  let end='})();\n</script>\n</body>', head='<head>\n<meta charset="UTF-8">';
+  let csp='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';
+  if (app==='fifths') {
+    // Circle of Fifths is a plain page script: insert the hooks after its DOMContentLoaded handler, at the script's top level.
+    end='  </script>\n</body>';
+    if (html.split('    });\n'+end).length!==2) throw Error('Expected the DOMContentLoaded handler to end the script');
+    head='<head>\n  <meta charset="UTF-8" />';
+    csp="https://cdn.tailwindcss.com https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js; style-src https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com";
+    for(const [from,to] of [["'cof_studio_projects_v2'","'harmonia.fifths.projects'"],["'cof_studio_custom_rhythms_v2'","'harmonia.fifths.rhythms'"]]) {
+      if (html.split(from).length!==2) throw Error('Expected one storage key: '+from);
+      html=html.replaceAll(from,to);
+    }
+    for(const anchor of [
+      'async function ensureAudio() {',
+      'function playSingleMidi(midi, time = (typeof Tone !== \'undefined\' && Tone ? Tone.now() : 0), dur = 0.7, vel = 0.8, applyCapo = true) {',
+      'async function startPlayback(mode) {'
+    ]) guard(anchor);
+    // These read Tone.now() or build Tone nodes after ensureAudio, which returns early when Tone failed to load.
+    for(const anchor of [
+      'async function auditionSlotAudio(slot) {',
+      'async function startOrUpdateDrone() {\n      if (!state.drone.active) { stopDrone(); return; }',
+      "async function auditionScale(tonicPc, modeKey, direction = 'asc') {",
+      'async function auditionDiatonicChords(tonicPc, modeKey, useSevenths = false) {',
+      'async function auditionCharacteristicInterval(tonicPc, modeKey) {',
+      'async function auditionChordPair(rootPcA, qA, rootPcB, qB) {',
+      'async function auditionCustomSlotsPreview(slots) {'
+    ]) insert(anchor,"    if (!hostAudio.allowed || typeof Tone === 'undefined') return;");
+    // The default time reads Tone before the guard runs.
+    replace('function triggerArticulation(midis, action, time = Tone.now(), applyCapo = true) {',
+      'function triggerArticulation(midis, action, time = (typeof Tone !== \'undefined\' && Tone ? Tone.now() : 0), applyCapo = true) {\n    if (!hostAudio.allowed) return;');
+  } else if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
@@ -198,12 +228,12 @@ export function runtime(app) {
   replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');
-  insert('<head>\n<meta charset="UTF-8">',`<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-${hash}' https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">`);
+  insert(head,`<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-${hash}' ${csp}; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">`);
   return html;
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const folder=new URL('../site/editors/',import.meta.url);
   mkdirSync(folder,{recursive:true});
-  for(const app of ['cube','tonnetz']) writeFileSync(new URL(app+'.html',folder),runtime(app));
+  for(const app of ['cube','tonnetz','fifths']) writeFileSync(new URL(app+'.html',folder),runtime(app));
 }

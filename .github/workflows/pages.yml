@@ -2,7 +2,7 @@
 name: Pages
 on:
   push:
-    branches: [main, feature/phase-3e-harmonic-editing]
+    branches: [main, feature/circle-of-fifths-harmony]
   workflow_dispatch:
 permissions:
   contents: read

@@ -46,7 +46,8 @@ try {
   await page.waitForSelector('#tab[aria-pressed=true]');
   await group('Harmony');
   await page.waitForSelector('#cube[aria-pressed=true]');
-  assert.equal(await page.locator('iframe').count(),1);
+  // The layout pass opened Circle of Fifths once; no other editor opens.
+  assert.equal(await page.locator('iframe:not([title="Circle of Fifths Studio"])').count(),1);
   assert.deepEqual(await original(),notes);
   for(const width of [320,390,768,1024,1280,1500]) {
     await page.setViewportSize({width,height:850});

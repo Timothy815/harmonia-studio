@@ -336,3 +336,39 @@ test('IT28 setPatterns rejects unknown payload keys',async()=>{
   assert.equal(h.call('summary').dirty,false);
   assert.throws(()=>h.call('auditionChord',{id:1}),/Invalid/);
 });
+
+test('fifths bridge answers summary, snapshot and export',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const summary=h.call('summary');
+  assert.equal(typeof summary.title,'string');
+  assert.equal(summary.playing,false);
+  assert.equal(h.call('snapshot').type,'cof_studio_project');
+  const exported=h.call('export');
+  assert.equal(typeof exported.format,'string');
+  assert.equal(exported.metadata.ticksPerQuarter,960);
+  assert.ok(Array.isArray(exported.chords) && exported.chords.length>0);
+  for(const c of exported.chords) assert.equal(c.startTick%2,0,'even startTick');
+  assert.deepEqual(h.call('chords'),[]);
+});
+test('fifths stores under harmonia.fifths keys',async()=>{
+  const h=await open('fifths'), d=h.w.document;
+  h.call('activate');
+  d.getElementById('projectNameInput').value='Stored';
+  h.click('#confirmSaveProjectBtn');
+  d.getElementById('customRhythmNameInput').value='Stored rhythm';
+  h.click('#confirmSaveRhythmBtn');
+  const keys=Object.keys(h.w.localStorage);
+  assert.deepEqual(keys.filter(k=>k.startsWith('cof_studio_')),[]);
+  assert.ok(JSON.parse(h.w.localStorage.getItem('harmonia.fifths.projects')).length>0);
+  assert.ok(h.w.localStorage.getItem('harmonia.fifths.rhythms'));
+});
+test('fifths runtime CSP allows Tailwind and Tone',async()=>{
+  const h=await open('fifths');
+  const csp=h.w.document.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+  const script=csp.split(';').map(s=>s.trim()).find(s=>s.startsWith('script-src ')).split(' ');
+  assert.ok(script.includes('https://cdn.tailwindcss.com'));
+  assert.ok(script.includes('https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js'));
+  assert.match(csp,/style-src https:\/\/fonts\.googleapis\.com 'unsafe-inline'/);
+  assert.match(csp,/font-src https:\/\/fonts\.gstatic\.com/);
+});

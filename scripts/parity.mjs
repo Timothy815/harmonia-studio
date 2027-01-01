@@ -11,7 +11,7 @@ if(process.argv.includes('--check')) {
   }
   process.exit(0);
 }
-const statuses=['works','broken','untested','not-hosted'];
+const statuses=['works','broken','untested','not-hosted','hidden-by-drawer'];
 const names={cube:'Cube Dance',tonnetz:'Tonnetz',fifths:'Circle of Fifths',notation:'Notation',tablature:'Tablature',euclidean:'Euclidean Rhythm',signal:'Signal Forge',intervals:'Circle of Intervals'};
 const count=list=>statuses.map(s=>s+' '+list.filter(f=>f.hosted===s).length).join(' · ');
 const cell=text=>String(text).replace(/\|/g,'\\|');

@@ -11,8 +11,8 @@
       notice=setTimeout(()=>$('transferStatus').hidden=true,4500);
   }
   const destinations=[];
-  let source, linked, destination, active, pending, sending, queuedEditor, busy=false;
-  const channels=()=>[source,...destinations].filter(Boolean);
+  let source, circle, linked, destination, active, pending, sending, queuedEditor, busy=false;
+  const channels=()=>[source,circle,...destinations].filter(Boolean);
   // Cube Dance and the linked Tonnetz share one progression; transferred copies stay independent.
   const synced=c=>!!c && (c===source || c===linked);
   $('workspace').hidden=false;
@@ -426,11 +426,16 @@
         source=await open('cube');
         source.documentId=project.register('cube');
       }
+      // Circle of Fifths keeps its own document; it does not share the Cube Dance progression yet.
+      if(id==='fifths' && !circle) {
+        circle=await open('fifths');
+        circle.documentId=project.register('fifths');
+      }
       if(id==='tonnetz' && !(resume && destination)) {
         if(!linked) keep(linked=await open('tonnetz'));
         destination=linked;
       }
-      await show(id==='cube'?source:id==='tonnetz'?destination:null,id);
+      await show(id==='cube'?source:id==='fifths'?circle:id==='tonnetz'?destination:null,id);
   }
   function navigate(id,resume=false) {
     if(busy) {
