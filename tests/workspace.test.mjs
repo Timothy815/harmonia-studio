@@ -262,6 +262,17 @@ test('switching without edits creates no revision',()=>workspace('',async({w,fra
   assert.deepEqual(errors,[]);
 }));
 
+test('digest is unchanged by a no-op fifths visit',()=>workspace('',async({w,frames,circles,click,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<3;i++) cube.click('#btnAddCurrent');
+  await click('fifths');
+  const revision=w.Harmonia.sync.head().revision;
+  for(const id of ['cube','fifths','cube','fifths']) await click(id);
+  assert.equal(w.Harmonia.sync.head().revision,revision);
+  assert.equal(circles.length,1);
+  assert.deepEqual(errors,[]);
+}));
+
 test('switching while playing stops audio and still syncs',()=>workspace('',async({frames,click,errors})=>{
   const cube=await frames[0];
   cube.click('#btnAddCurrent');

@@ -66,6 +66,9 @@ export function runtime(app) {
       } else {
         const caged = getBestCagedShape(slot.rootPc, safeQ, prevAvg);`);
     insert('          customVoicing: Boolean(s.customVoicing),','          hostVoiced: Boolean(s.hostVoiced),');
+    // A shared chord lasts any whole number of beats; the native bars control still offers ½, 1 and 2.
+    replace('bars: [0.5, 1, 2].includes(s.bars) ? s.bars : 1,','bars: Number.isInteger(s.bars*4) && s.bars > 0 ? s.bars : 1,');
+    replace('bars: [0.5, 1, 2].includes(snappedBars) ? snappedBars : 1,','bars: Number.isInteger(snappedBars*4) && snappedBars > 0 ? snappedBars : 1,');
   } else if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");

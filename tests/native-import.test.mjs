@@ -185,3 +185,74 @@ test('a fifths variant chip re-voices a host chord like a native one',async()=>{
   assert.equal(s.voicingMode,'caged');
   assert.equal(s.hostVoiced,false);
 });
+
+// A shared progression built by hand: each section lists [symbol, midis, beats] chords, packed end to end.
+function shared(spec) {
+  const sections=[], chords=[];
+  let tick=0;
+  spec.forEach((sec,si)=>{
+    const id='sec_'+si, startTick=tick;
+    sec.chords.forEach(([symbol,midi,beats],ci)=>{
+      chords.push({id:`ch_${si}_${ci}`,trackId:'trk_chords',sectionId:id,role:'authored',startTick:tick,durationTicks:beats*960,
+        symbol,rootPitchClass:midi[0]%12,quality:symbol.endsWith('m')?'min':'maj',bassPitchClass:midi[0]%12,
+        pitchClasses:[...new Set(midi.map(m=>m%12))].sort((a,b)=>a-b),resolvedMidiNotes:midi});
+      tick+=beats*960;
+    });
+    sections.push({id,name:sec.name,startTick,durationTicks:tick-startTick});
+  });
+  return {format:'MusicStudioExchange',schemaVersion:'1.0.0',
+    metadata:{title:'Shared',ticksPerQuarter:960,bpm:96,timeSignature:{numerator:4,denominator:4}},
+    tempoMap:[{tick:0,bpm:96}],timeSignatureMap:[{tick:0,numerator:4,denominator:4}],sections,
+    tracks:[{id:'trk_chords',name:'Chords',role:'chords',channel:0}],chords,noteEvents:[],automation:[],markers:[],extensions:{}};
+}
+const C=['C',[48,52,55,60,64],4], F=['F',[53,57,60,65],4], G=['G',[43,47,50,55,59,67],4], Am=['Am',[45,52,57,60,64],4];
+const beats=(chord,n)=>[chord[0],chord[1],n];
+const shape=mse=>mse.chords.map(c=>[c.startTick,c.durationTicks,c.rootPitchClass,c.resolvedMidiNotes]);
+
+test('fifths keeps 1, 3 and 6 beat chords through a round trip',async()=>{
+  const doc=shared([{name:'Verse',chords:[beats(C,1),beats(F,3),beats(G,6)]}]);
+  assert.deepEqual(doc.chords.map(c=>c.durationTicks),[960,2880,5760]);
+  const fifths=await open('fifths');
+  load(fifths,doc);
+  assert.deepEqual(shape(fifths.call('export')),shape(doc));
+  // Each slot holds its length in bars of 4/4, so beat lengths survive edits that rebuild the slot.
+  const bars=e=>[...e.w.eval('state').sections.A.map(s=>s.bars)];
+  assert.deepEqual(bars(fifths),[0.25,0.75,1.5]);
+  // A native snapshot reload keeps the beat lengths.
+  const copy=await open('fifths');
+  load(copy,fifths.call('snapshot'));
+  assert.deepEqual(bars(copy),[0.25,0.75,1.5]);
+  assert.deepEqual(copy.call('export').chords.map(c=>c.durationTicks),[960,2880,5760]);
+  const back=await open('cube');
+  load(back,Harmonia.harmonySync.progression(copy.call('export')));
+  assert.deepEqual(back.call('export').chords.map(c=>c.durationTicks),[960,2880,5760]);
+});
+
+test('sections beyond D survive a Circle of Fifths edit',async()=>{
+  const doc=shared(['Intro','Verse','Pre','Hook','Bridge','Tag'].map((name,i)=>({name,chords:[[C,F,G,Am][i%4],beats([F,G,Am,C][i%4],2)]})));
+  const fifths=await open('fifths'), state=()=>fifths.w.eval('state');
+  load(fifths,doc);
+  Object.assign(state(),{activeSection:'B',activeSlotIndex:0});
+  const root=fifths.w.document.getElementById('rootSelect');
+  root.value=String((state().sections.B[0].rootPc+2)%12);
+  root.dispatchEvent(new fifths.w.Event('change'));
+  const mse=fifths.call('export');
+  assert.notDeepEqual(mse.chords.find(c=>c.startTick===doc.chords[2].startTick).resolvedMidiNotes,doc.chords[2].resolvedMidiNotes);
+  const extra=new Set(['sec_4','sec_5']);
+  const pick=m=>JSON.parse(JSON.stringify({sections:m.sections.filter(s=>extra.has(s.id)),chords:m.chords.filter(c=>extra.has(c.sectionId))}));
+  assert.equal(mse.sections.length,6);
+  assert.deepEqual(pick(mse),pick(doc));
+});
+
+test('section names round-trip through fifths',async()=>{
+  const names=['Intro','Verse','Hook','Tag'];
+  const doc=shared(names.map((name,i)=>({name,chords:[[C,F,G,Am][i]]})));
+  const fifths=await open('fifths');
+  load(fifths,doc);
+  assert.deepEqual(fifths.call('export').sections.map(s=>s.name),names);
+  // Circle of Fifths keeps its own labels on screen.
+  assert.equal(fifths.w.document.getElementById('secABtn').textContent,'Verse (A)');
+  const copy=await open('fifths');
+  load(copy,fifths.call('snapshot'));
+  assert.deepEqual(copy.call('export').sections.map(s=>s.name),names);
+});
