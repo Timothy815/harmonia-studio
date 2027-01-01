@@ -179,6 +179,32 @@ try {
   assert.ok(beatSlid.hits.length>=groove.hits.length,'no groove bar goes silent');
   within(await slidTo(fromImp),(await drumTrack('drums_imp')).hits,'an imported hit slides with its chord');
 
+  // A shorter song keeps the groove's arrangement as written; it plays again when the song grows back.
+  const reload=grow=>tabFrame().evaluate(grow=>{
+    const t=window.__HARMONIA_TAB__, mse=t.editor.performance();
+    const last=[...mse.chords].sort((a,b)=>b.startTick-a.startTick)[0];
+    last.durationTicks+=grow;
+    t.editor.load(JSON.stringify(mse));
+  },grow);
+  const written=await tabFrame().evaluate(()=>{
+    const t=window.__HARMONIA_TAB__, tr=t.state.tracks.find(x=>x.id==='drums_t5');
+    const bars=tr.arrangement.reduce((a,s)=>a+(s.bars||1)*(s.repeat||1),0);
+    tr.patternBank.push({...JSON.parse(JSON.stringify(tr.patternBank[0])),id:'pat_t5_chorus',name:'Chorus'});
+    tr.arrangement=[{...tr.arrangement[0],bars,repeat:1},{id:'arr_t5_chorus',name:'Chorus',bars:2,patternId:'pat_t5_chorus',repeat:1,phaseMode:'continue'}];
+    return {verse:bars,arrangement:JSON.parse(JSON.stringify(tr.arrangement))};
+  });
+  await reload(-960);
+  const shortSong=await tabFrame().evaluate(()=>window.__HARMONIA_TAB__.state.tracks.find(x=>x.id==='drums_t5').arrangement.map(s=>s.id+'|'+s.patternId));
+  assert.ok(shortSong.includes('arr_t5_chorus|pat_t5_chorus'),'a shorter song keeps the chorus segment: '+shortSong);
+  await reload(960+4*3840);
+  const grown=await drumTrack('drums_t5');
+  const segs=await tabFrame().evaluate(()=>window.__HARMONIA_TAB__.state.tracks.find(x=>x.id==='drums_t5').arrangement.map(s=>({id:s.id,patternId:s.patternId,bars:s.bars})));
+  assert.deepEqual(segs.map(s=>s.id+'|'+s.patternId),written.arrangement.map(s=>s.id+'|'+s.patternId),'the written arrangement comes back as it was');
+  assert.equal(segs[0].bars,written.arrangement[0].bars,'the verse keeps its length');
+  assert.ok(segs[1].bars>=2,'the chorus keeps at least its written bars');
+  assert.ok(grown.hits.some(k=>+k.split('|')[0]>=written.verse*3840),'the chorus plays again when the song grows back');
+  assert.ok(grown.bars>=grown.chordBars,'the grown song is covered');
+
   // meter change slides owned notes
   const {drumIds,meterDrum}=await tabFrame().evaluate(()=>{
     const t=window.__HARMONIA_TAB__, tr=t.makePercussionTrack('Drums','rock');

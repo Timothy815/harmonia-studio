@@ -173,6 +173,10 @@ export function runtime(app) {
       if (html.split(from).length!==2) throw Error('Expected one storage key: '+from);
       html=html.replaceAll(from,to);
     }
+    // A drum groove whose generatedRegion ends where the shared song ends (hostEnd, set by scripts/tab.js)
+    // counts only the bars it plays: its arrangement past that end stays written but does not lengthen the song.
+    replace('            const arrLenH = this.getPercussionArrangementMeasures(tr);','            const arrLenH = tr.generatedRegion?.hostEnd ? 0 : this.getPercussionArrangementMeasures(tr);');
+    replace('        const arrLen = this.getPercussionArrangementMeasures(tr);','        const arrLen = tr.generatedRegion?.hostEnd ? 0 : this.getPercussionArrangementMeasures(tr);');
     if (html.split("'TablatureStudioDB'").length!==3) throw Error('Expected two IndexedDB names');
     html=html.replaceAll("'TablatureStudioDB'","'harmonia.tab.db'");
     for(const anchor of ['    ensureContext() {','  function startPlayback(fromStart = false) {']) guard(anchor);

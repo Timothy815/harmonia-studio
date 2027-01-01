@@ -197,25 +197,18 @@
         return;
       }
       if (mode==='hybrid') target=Math.max(target,tr.importedTotalMeasures||0);
-      // Extend the last arrangement segment, or trim from the end, so the groove plays to the new end.
+      // The arrangement stays as written: a shorter song only clips where the groove stops (generatedRegion,
+      // whose hostEnd also caps the track's measure count), so the segments past it play again when the song
+      // grows back. The last segment is extended only when the whole arrangement is shorter than the song.
       const arr=Array.isArray(tr.arrangement) ? tr.arrangement : [];
-      let diff=target-arr.reduce((a,seg)=>a+(seg.bars||1)*(seg.repeat||1),0);
-      while (diff<0 && arr.length) {
-        const seg=arr[arr.length-1], bars=seg.bars||1, total=bars*(seg.repeat||1);
-        if (total<=-diff && arr.length>1) { arr.pop(); diff+=total; continue; }
-        const left=Math.max(1,total+diff), whole=Math.floor(left/bars), rest=left-whole*bars;
-        if ((seg.repeat||1)>1 && whole>=1) {
-          seg.repeat=whole;
-          if (rest) arr.push({...deepClone(seg),id:'arr_'+Math.random().toString(36).slice(2,9),bars:rest,repeat:1});
-        } else Object.assign(seg,{bars:left,repeat:1});
-        diff=0;
-      }
+      const diff=target-arr.reduce((a,seg)=>a+(seg.bars||1)*(seg.repeat||1),0);
       if (diff>0 && arr.length) {
         const seg=arr[arr.length-1];
         if ((seg.repeat||1)>1) arr.push({...deepClone(seg),id:'arr_'+Math.random().toString(36).slice(2,9),bars:diff,repeat:1});
         else seg.bars=(seg.bars||1)+diff;
       }
-      if (tr.generatedRegion) tr.generatedRegion.endMeasure=Math.max(tr.generatedRegion.startMeasure||0,target);
+      const from=tr.generatedRegion?.startMeasure||0;
+      tr.generatedRegion={startMeasure:Math.min(from,target),endMeasure:target,hostEnd:true};
       while ((tr.measures||[]).length && tr.measures.length<target) tr.measures.push(makeEmptyMeasure(0,{},0));
     };
     for (const tr of state.tracks) {
