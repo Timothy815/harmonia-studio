@@ -10,7 +10,7 @@
   const BARS = [[0.5, '½'], [1, '1'], [2, '2'], [4, '4']];
   const ACCENT = ['soft', 'normal', 'accent'];
 
-  function mount(root, {store, call, getMeter = () => store.meter, onMeter}) {
+  function mount(root, {store, call, getMeter = () => store.meter, onMeter, metronome = {click: false, count: false}, onMetronome}) {
     const doc = root.ownerDocument;
     const el = (tag, attrs, ...kids) => {
       const n = doc.createElement(tag);
@@ -33,7 +33,10 @@
     toggle.setAttribute('aria-expanded', 'true');
     const swing = el('input', {type: 'range', min: '0', max: '100', step: '1', value: String(store.swing), 'aria-label': 'Swing'});
     const swingValue = el('span', {class: 'pswingv'}, String(store.swing));
-    const head = el('div', {class: 'phead'}, el('strong', {}, 'Patterns'), toggle,
+    // Click and Count follow the editor's transport and the piece's meter; both start off.
+    const clickBtn = button('Click', 'chip', 'Click'), countBtn = button('Count', 'chip', 'Count beats');
+    const counter = el('span', {class: 'pcount', 'aria-live': 'off'});
+    const head = el('div', {class: 'phead'}, el('strong', {}, 'Patterns'), toggle, clickBtn, countBtn, counter,
       el('label', {class: 'pswing'}, 'Swing ', swing, ' ', swingValue));
     const cards = el('div', {class: 'pcards', role: 'list'});
     const editor = el('div', {class: 'peditor'});
@@ -46,6 +49,20 @@
       toggle.textContent = collapsed ? 'Expand' : 'Collapse';
       toggle.setAttribute('aria-expanded', String(!collapsed));
     };
+    const met = {click: !!metronome.click, count: !!metronome.count};
+    function renderMetronome() {
+      clickBtn.setAttribute('aria-pressed', String(met.click));
+      countBtn.setAttribute('aria-pressed', String(met.count));
+      counter.hidden = !met.count;
+      const n = getMeter()[0];
+      if (counter.children.length !== n) counter.replaceChildren(...Array.from({length: n}, (_, i) => el('span', {}, String(i + 1))));
+    }
+    const flip = key => { met[key] = !met[key]; renderMetronome(); if (key === 'count' && !met.count) beat(0); onMetronome?.({...met}); };
+    clickBtn.onclick = () => flip('click');
+    countBtn.onclick = () => flip('count');
+    // beat 0 clears the highlight.
+    function beat(n) { [...counter.children].forEach((s, i) => s.classList.toggle('on', i + 1 === n)); }
+    renderMetronome();
     swing.oninput = () => {
       store.swing = swing.value;
       swingValue.textContent = String(store.swing);
@@ -246,10 +263,11 @@
       if (!chords.some(c => c.id === selected)) selected = chords[0]?.id ?? null;
       swing.value = String(store.swing);
       swingValue.textContent = String(store.swing);
+      renderMetronome();
       render();
     }
     render();
-    return {refresh, select, get selected() { return selected; }};
+    return {refresh, select, beat, get selected() { return selected; }};
   }
 
   H.patternStrip = {mount};

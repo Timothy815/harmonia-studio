@@ -392,6 +392,28 @@ try {
   await page.waitForTimeout(500);
   assert.equal((await stepsNow()).length,8,'4/4 restores eight steps');
   assert.equal(await chipName(),'Campfire Strum');
+  // Count follows each editor's transport: the highlighted beat moves while it plays. Tonnetz gives up its own click button.
+  const counted=async(play,stop)=>{
+    await frame().locator(play).dispatchEvent('click');
+    const seen=new Set();
+    for(let i=0;i<30;i++) {seen.add(await page.locator('#patterns .pcount .on').textContent().catch(()=>''));await page.waitForTimeout(100)}
+    await frame().locator(stop).dispatchEvent('click');
+    await page.waitForTimeout(300);
+    seen.delete('');
+    return seen.size;
+  };
+  assert.equal(await page.locator('#patterns button[title="Count beats"]').getAttribute('aria-pressed'),'false','Count is off by default');
+  assert.equal(await page.locator('#patterns button[title="Click"]').getAttribute('aria-pressed'),'false','Click is off by default');
+  await page.locator('#patterns button[title="Count beats"]').click();
+  assert.equal(await page.locator('#patterns .pcount span').count(),4,'4/4 counts four beats');
+  await go('cube');
+  assert.ok(await counted('#btnPlaySec','#btnStopPlay')>=2,'Cube Dance moves the counter');
+  await go('fifths');
+  assert.ok(await counted('#playProgBtn','#stopBtn')>=2,'Circle of Fifths moves the counter');
+  await go('tonnetz');
+  assert.ok(await counted('#playProgBtn','#playProgBtn')>=2,'Tonnetz moves the counter');
+  assert.ok(await frame().locator('#clickToggleBtn').isHidden(),'Tonnetz hides its own click button');
+  await page.locator('#patterns button[title="Count beats"]').click();
   assert.deepEqual(errors,[]);
   console.log('patterns-browser: ok ('+cubeNotes.length+' identical notes)');
 } finally {

@@ -61,6 +61,7 @@
       if (changed) renderAll();
     });
   }
+  var hostPlayStart=null;
   const editor = {
     id:'cube', version:APP_VERSION,
     title:()=>state.projectTitle, playing:()=>state.isPlaying,
@@ -71,6 +72,13 @@
     selected:()=>(state.sections[state.activeSection]||[])[state.selectedStepIndex]?.id??null,
     // The row the shared pattern drawer must stop above.
     transport:()=>document.getElementById('btnPlaySec')?.parentElement,
+    // The transport position from the audio time playback started at, for the shared click and counter.
+    position() {
+      const start=hostPlayStart, ctx=start && AudioEngine.ensureCtx();
+      if (!state.isPlaying || !ctx) return {playing:false, tick:0, bpm:Number(state.bpm)||84};
+      return {playing:true, tick:(ctx.currentTime-start.at)*start.bpm/60*PPQ, bpm:start.bpm};
+    },
+    audio:()=>AudioEngine.ensureCtx(),
     chords() {
       const out=[];
       let prev=null;

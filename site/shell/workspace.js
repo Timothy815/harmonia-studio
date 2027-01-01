@@ -98,8 +98,17 @@
     strip.refresh(await rekey(channel,null));
   }
   Harmonia.applyMeter=applyMeter;
+  // The click and beat counter are per-browser preferences, off until turned on.
+  const metronome={click:false,count:false};
+  try {metronome.click=localStorage.getItem('harmonia.click')==='1';metronome.count=localStorage.getItem('harmonia.count')==='1'} catch {}
+  const sendClick=async channel=>{try {await channel.call('setClick',{...metronome})} catch {}};
   const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload),
-    onMeter:meter=>applyMeter(meter).catch(e=>status('Stopped · '+e.message))});
+    onMeter:meter=>applyMeter(meter).catch(e=>status('Stopped · '+e.message)),
+    metronome, onMetronome:next=>{
+      Object.assign(metronome,next);
+      try {localStorage.setItem('harmonia.click',next.click?'1':'0');localStorage.setItem('harmonia.count',next.count?'1':'0')} catch {}
+      for(const channel of channels()) sendClick(channel);
+    }});
   // Loop is a workspace choice that both editors honor; it defaults to on.
   let loop=true;
   try {loop=localStorage.getItem('harmonia.loop')!=='0'} catch {}
@@ -362,6 +371,7 @@
           if(entered.loaded==='none') await rekey(channel,null);
         }
         await sendLoop(channel);
+        await sendClick(channel);
         channel.status=await channel.call('activate');
       }
       project.select(id,channel?.documentId);
@@ -387,7 +397,8 @@
     update();
   }
   async function open(app) {
-    const channel=Harmonia.connect(app,$('editors'),update);
+    // A stopped editor clears the highlighted beat.
+    const channel=Harmonia.connect(app,$('editors'),c=>{if(c===active && !c.status.playing) strip.beat(0);update(c)},undefined,(c,{beat})=>{if(c===active) strip.beat(beat)});
     try {
       await channel.ready;
       channel.frame.contentWindow.addEventListener('keydown',shortcut,true);

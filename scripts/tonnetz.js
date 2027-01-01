@@ -154,6 +154,23 @@
     }
   }
   let requestedTone=false;
+  // The workspace's click replaces the native metronome, so the two never sound together.
+  var hostClickOwned=true, hostProgMark=null;
+  state.clickEnabled=false;
+  const nativeClickBtn=document.getElementById('clickToggleBtn');
+  if (nativeClickBtn) nativeClickBtn.style.display='none';
+  function hostClickCtx() {
+    try {
+      const raw=typeof Tone!=='undefined' && Tone.context && (Tone.context.rawContext || Tone.context._context || Tone.context);
+      if (raw && typeof raw.createOscillator==='function') return raw;
+    } catch {}
+    return nativeCtx || null;
+  }
+  // first restarts the count at the top of the progression; a later chord continues from the one before it.
+  function hostMarkStep(beats, first) {
+    const ctx=hostClickCtx(), prev=hostProgMark;
+    hostProgMark={at:ctx ? ctx.currentTime : 0, tick:first || !prev ? 0 : prev.tick+prev.beats*960, beats, bpm:state.bpm||84};
+  }
   const editor = {
     id:'tonnetz', version:'3.0.1',
     title:()=>state.songTitle, playing:()=>state.isPlayingProg,
@@ -207,6 +224,13 @@
     selected:()=>(state.progression||[])[state.selectedStepIdx]?.id??null,
     // The row the shared pattern drawer must stop above.
     transport:()=>document.getElementById('playProgBtn')?.parentElement,
+    // The transport position from the audio time the current chord started at, for the shared click and counter.
+    position() {
+      const mark=hostProgMark, ctx=mark && hostClickCtx();
+      if (!state.isPlayingProg || !ctx) return {playing:false, tick:0, bpm:state.bpm||84};
+      return {playing:true, tick:mark.tick+(ctx.currentTime-mark.at)*mark.bpm/60*960, bpm:mark.bpm};
+    },
+    audio:()=>hostClickCtx(),
     chords() {
       const out=[], ppq=TonnetzFileExchange.PPQ;
       let prev=null, cursor=0;

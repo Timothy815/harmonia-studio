@@ -45,6 +45,7 @@
     const envelope={protocol:'harmonia/1',app:editor.id,instance};
     const send=body=>parent.postMessage({...envelope,...body},origin);
     let revision=0, pending=null, accepted=false, dirty=false;
+    let clicker=null;
     const summary=()=>({title:editor.title()||'Untitled',playing:!!editor.playing(),revision,dirty,selected:editor.selected?editor.selected():null});
     let previous='';
     function notify() {
@@ -114,6 +115,15 @@
         hostLoop.on=loop;
         return summary();
       },
+      setClick({click,count}) {
+        if (typeof click!=='boolean' || typeof count!=='boolean') throw Error('Invalid click');
+        // The click routes through the host bus, so a stop or navigation silences it.
+        clicker ||= Harmonia.click.create({position:editor.position,audio:editor.audio,meter:()=>hostMeter,
+          onBeat:(bar,beat)=>send({type:'beat',value:{bar,beat}}),output:ctx=>hostAudio.output(ctx)});
+        clicker.setEnabled(click);
+        clicker.setCounting(count);
+        return summary();
+      },
       auditionChord({id}) {
         if (typeof id!=='string' || !id) throw Error('Invalid chord id');
         editor.audition(id);
@@ -160,7 +170,7 @@
       try {
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
-            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id',setLoop:'loop',setMeter:'lengths,meter'}[m.op]||''))
+            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id',setLoop:'loop',setMeter:'lengths,meter',setClick:'click,count'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});

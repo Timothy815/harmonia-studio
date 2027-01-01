@@ -340,6 +340,19 @@
     title:()=>state.projectTitle, playing:()=>state.playMode!=='stopped',
     // The row the shared pattern drawer must stop above.
     transport:()=>document.getElementById('playProgBtn')?.parentElement,
+    // The transport position from the audio time the current cycle started at, for the shared click and counter.
+    position() {
+      const plan=activePlaybackPlan, ctx=editor.audio(), bpm=playbackLastBpm||96;
+      if (state.playMode==='stopped' || !plan || !(plan.cycleDurationTicks>0) || !ctx) return {playing:false, tick:0, bpm};
+      const elapsed=ctx.currentTime-playbackCycleStartSec;
+      if (elapsed<0) return {playing:false, tick:0, bpm};
+      const cycle=plan.cycleDurationTicks/(plan.ticksPerQuarter||960)*960;
+      return {playing:true, tick:(elapsed*bpm/60*960)%cycle, bpm};
+    },
+    audio() {
+      try { const raw=Tone.context.rawContext||Tone.context._context||Tone.context; return typeof raw.createOscillator==='function' ? raw : null; }
+      catch { return null; }
+    },
     // The held shared sections travel with the native snapshot so a native reload keeps them.
     snapshot() {
       const project=CircleOfFifthsFileExchange.serializeNativeProject();

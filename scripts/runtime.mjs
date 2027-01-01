@@ -232,6 +232,10 @@ export function runtime(app) {
     insert("  function returnSelectedStepToAutoVoicing() {\n    const step = getSelectedStep();\n    if (!step) { showToast('Select an arrangement chord first'); return false; }",
       "    if (step.hostFingered) { showToast('A fingered chord keeps its fingered notes'); return false; }");
     replace('      chip.append(idxEl, lbl, durBtn);','      chip.append(idxEl, lbl, durBtn);\n      if (step.hostFingered) chip.appendChild(hostFingeredTag());');
+    // The shared click reads the audio time each playback started at.
+    insert('  function stopPlayback() {','    hostPlayStart = null;');
+    replace('    const secPerTick = (60 / Math.max(30, Number(state.bpm) || 84)) / PPQ;\n\n    plan.stepTimings.forEach(',
+      '    const secPerTick = (60 / Math.max(30, Number(state.bpm) || 84)) / PPQ;\n    hostPlayStart = silent ? null : {at: AudioEngine.ensureCtx()?.currentTime ?? 0, bpm: Math.max(30, Number(state.bpm) || 84)};\n\n    plan.stepTimings.forEach(');
   } else {
     replace("'tonnetz_composer_songs_v1'","'harmonia.tonnetz.songs.v1'");
     // The pattern drawer owns the piece's meter; 3/4 cycles a beat, two, a bar and two bars.
@@ -277,6 +281,12 @@ export function runtime(app) {
         if (!scheduleAuthoritativeMultitrackPlayback(mode)) stopProgressionPlayback();
       } else if (state.isPlayingProg) stopProgressionPlayback();
     }, hostLoop.on === true ? Math.max(1, Math.round(totalSec * 1000)) : Math.max(120, Math.round(totalSec * 1000) + 120));`);
+    // The shared click owns the metronome and reads the audio time each chord (or timeline pass) started at.
+    insert('function playMetronomeClick(accent = false) {','    if (hostClickOwned) return;');
+    replace('\n      activateStepForPlayback(step, effBassPc);','\n      hostMarkStep(beats, songQueueIdx === 0);\n      activateStepForPlayback(step, effBassPc);');
+    replace('\n    activateStepForPlayback(step, effBassPc);','\n    hostMarkStep(beats, state.playStepIdx === 0);\n    activateStepForPlayback(step, effBassPc);');
+    insert('    if (!events.length) return false;','    hostMarkStep(Infinity, true);');
+    insert('  function stopProgressionPlayback() {','    hostProgMark = null;');
     // Hosted chord patterns replace the groove: playback, audition and MIDI export render the same events.
     const grooveCall='playGrooveForStep(state.activeNotes, pcToBassMidi(effBassPc), beats);';
     if (html.split(grooveCall).length!==3) throw Error('Expected two groove calls');
@@ -363,7 +373,7 @@ export function runtime(app) {
   }
   // Route native editor voices before inserting the bridge. The bridge's own
   // master bus must connect directly to the destination.
-  const hooks=['site/shell/pattern-presets.js','site/shell/patterns.js','site/shell/meter.js','site/shell/fingering.js','scripts/'+app+'.js','scripts/editor-bridge.js'];
+  const hooks=['site/shell/pattern-presets.js','site/shell/patterns.js','site/shell/meter.js','site/shell/fingering.js','site/shell/click.js','scripts/'+app+'.js','scripts/editor-bridge.js'];
   replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');

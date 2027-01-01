@@ -88,6 +88,9 @@
 #patterns { flex:none; background:#11151e; border-top:1px solid var(--line); font-size:12px; color:#d2d9e6; position:relative; z-index:3 }
 #patterns[hidden],#patterns [hidden] { display:none }
 .phead { display:flex; align-items:center; gap:8px; padding:2px 8px; min-height:28px }
+.pcount { display:flex; gap:2px }
+.pcount span { min-width:16px; text-align:center; border-radius:4px; color:var(--muted); font-weight:600 }
+.pcount span.on { background:#38bdf8; color:#0b1220 }
 .pswing { margin-left:auto; display:flex; align-items:center; gap:4px }
 .pswing input { width:90px }
 .pbody { position:absolute; left:0; right:0; bottom:calc(100% + var(--drawer-reserve, 0px)); box-sizing:border-box; max-height:min(42dvh, calc(100dvh - var(--drawer-above, 0px) - var(--drawer-reserve, 0px))); overflow:auto; padding:5px 8px; background:#11151e; border-top:1px solid var(--line); box-shadow:0 -8px 18px rgba(0,0,0,.45) }
