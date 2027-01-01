@@ -2,6 +2,7 @@ import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {host} from './host.mjs';
+import {runtime} from '../scripts/runtime.mjs';
 import {readMidi} from './smf.mjs';
 import '../site/shared/exchange/session.js';
 import '../site/adapters/cube-runtime.js';
@@ -1513,4 +1514,20 @@ test('tonnetz Analyze opens and names the chords on the P/L/R path',async()=>{
   d.getElementById('anQualB').value='min';
   d.getElementById('anQualB').dispatchEvent(new h.w.Event('change'));
   assert.ok(d.querySelectorAll('#anPathStrip .path-chip').length>=2);
+});
+
+test('tab runtime is hosted and isolated',async()=>{
+  const html=runtime('tab');
+  assert.ok(html.includes('harmonia.tab.projects'));
+  assert.ok(!html.includes("'tablature_studio_v3'"));
+  assert.ok(!html.includes("'TablatureStudioDB'"));
+  assert.ok(html.split('if (!hostAudio.allowed) return;').length-1>=2);
+  assert.match(html,/<meta http-equiv="Content-Security-Policy"[^>]*worker-src blob:/);
+  const h=await open('tab');
+  const ready=h.messages.find(m=>m.type==='ready');
+  assert.equal(ready.app,'tab');
+  assert.equal(ready.value.version,'3.3.0');
+  assert.equal(h.call('summary').playing,false);
+  assert.equal(typeof h.call('snapshot').schemaVersion,'string');
+  assert.equal(Object.keys(h.w.localStorage).filter(k=>k.startsWith('tablature_')).length,0);
 });

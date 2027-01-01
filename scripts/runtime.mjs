@@ -4,8 +4,8 @@ import {pathToFileURL} from 'node:url';
 
 const read = name => readFileSync(new URL('../'+name,import.meta.url),'utf8');
 export function runtime(app) {
-  if (!['cube','tonnetz','fifths'].includes(app)) throw Error('Unknown editor');
-  const baseline={fifths:'circle_of_fifths'}[app] || app;
+  if (!['cube','tonnetz','fifths','tab'].includes(app)) throw Error('Unknown editor');
+  const baseline={fifths:'circle_of_fifths',tab:'tablature_studio_v3_3_0'}[app] || app;
   const [digest,path] = read('SHA256SUMS').split('\n').find(line=>line.includes('standalone/'+baseline)).split('  ');
   let html=read(path);
   if(createHash('sha256').update(html).digest('hex')!==digest) throw Error('Unrecognized baseline '+path);
@@ -166,6 +166,16 @@ export function runtime(app) {
       '          const events = hostPreviewEvents(m, buildMeasureEvents(m, rhythmMode));\n          const cname = getSlotDisplayName(m.slot);');
     replace('          const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n          slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n',
       '          if (!hostPatterns.enabled) {\n            const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n            slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n          }\n');
+  } else if (app==='tab') {
+    // Tablature Studio is a plain Web Audio page with no external scripts, so the CSP needs no extra sources.
+    csp='';
+    for(const [from,to] of [["'tablature_studio_v3_recovery'","'harmonia.tab.recovery'"],["'tablature_studio_v3'","'harmonia.tab.projects'"]]) {
+      if (html.split(from).length!==2) throw Error('Expected one storage key: '+from);
+      html=html.replaceAll(from,to);
+    }
+    if (html.split("'TablatureStudioDB'").length!==3) throw Error('Expected two IndexedDB names');
+    html=html.replaceAll("'TablatureStudioDB'","'harmonia.tab.db'");
+    for(const anchor of ['    ensureContext() {','  function startPlayback(fromStart = false) {']) guard(anchor);
   } else if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
@@ -405,5 +415,5 @@ export function runtime(app) {
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const folder=new URL('../site/editors/',import.meta.url);
   mkdirSync(folder,{recursive:true});
-  for(const app of ['cube','tonnetz','fifths']) writeFileSync(new URL(app+'.html',folder),runtime(app));
+  for(const app of ['cube','tonnetz','fifths','tab']) writeFileSync(new URL(app+'.html',folder),runtime(app));
 }

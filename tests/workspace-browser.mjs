@@ -254,9 +254,8 @@ try {
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
-  await page.locator('#tab').waitFor();
-  await page.locator('#tab').press('Space');
-  await page.waitForSelector('#tab[aria-pressed=true]');
+  // Compose holds one planned tool, so its button is hidden and only pressed.
+  await page.waitForSelector('#notation[aria-pressed=true]',{state:'attached'});
   async function group(name) {
     await page.click('#workspaceMenu');
     await page.click('#group-'+name);
@@ -268,7 +267,7 @@ try {
     assert.ok(!await page.isVisible('#tools') && !await page.isVisible('#editorMenu'));
   }
   await group('Compose');
-  await page.waitForSelector('#tab[aria-pressed=true]');
+  await page.waitForSelector('#notation[aria-pressed=true]',{state:'attached'});
   await group('Harmony');
   await page.waitForSelector('#cube[aria-pressed=true]');
   // The layout pass opened Circle of Fifths once; no other editor opens.

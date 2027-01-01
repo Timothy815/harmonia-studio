@@ -11,8 +11,8 @@
       notice=setTimeout(()=>$('transferStatus').hidden=true,4500);
   }
   const destinations=[];
-  let source, circle, linked, destination, active, pending, sending, queuedEditor, busy=false;
-  const channels=()=>[source,circle,...destinations].filter(Boolean);
+  let source, circle, tabEditor, linked, destination, active, pending, sending, queuedEditor, busy=false;
+  const channels=()=>[source,circle,tabEditor,...destinations].filter(Boolean);
   // Cube Dance, the linked Tonnetz and Circle of Fifths share one progression; transferred copies stay independent.
   const synced=c=>!!c && (c===source || c===linked || c===circle);
   $('workspace').hidden=false;
@@ -194,7 +194,7 @@
     project.rename($('projectName').value);
     update();
   };
-  const names={cube:'Cube Dance',tonnetz:'Tonnetz',fifths:'Circle of Fifths',file:'file'};
+  const names={cube:'Cube Dance',tonnetz:'Tonnetz',fifths:'Circle of Fifths',tab:'Tablature',file:'file'};
   function versions() {
     const history=sync.history(), picker=$('versions');
     const label=h=>'Revision '+h.revision+' · '+(names[h.origin]||h.origin)+' · '+new Date(h.at).toLocaleTimeString();
@@ -490,11 +490,16 @@
         circle=await open('fifths');
         circle.documentId=project.register('fifths');
       }
+      // Tablature is a live-linked editor; it does not yet join the shared progression.
+      if(id==='tab' && !tabEditor) {
+        tabEditor=await open('tab');
+        tabEditor.documentId=project.register('tab');
+      }
       if(id==='tonnetz' && !(resume && destination)) {
         if(!linked) keep(linked=await open('tonnetz'));
         destination=linked;
       }
-      await show(id==='cube'?source:id==='fifths'?circle:id==='tonnetz'?destination:null,id);
+      await show(id==='cube'?source:id==='fifths'?circle:id==='tab'?tabEditor:id==='tonnetz'?destination:null,id);
   }
   function navigate(id,resume=false) {
     if(busy) {

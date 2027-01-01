@@ -86,9 +86,10 @@ test('workspace routes actual editor messages and retains two independent transf
     assert.equal(w.document.activeElement.id,'group-Rhythm');
     await key('Escape',w.document.activeElement,false);
     assert.equal(w.document.activeElement.id,'workspaceMenu');
+    // Compose holds a single tool, so the next and previous shortcuts stay put.
     await key('Digit1');
     await key('Digit8');
-    assert.equal(project.view.editor,'tab');
+    assert.equal(project.view.editor,'notation');
     await key('Digit7');
     assert.equal(project.view.editor,'notation');
     await key('Digit2');
@@ -118,15 +119,15 @@ test('workspace routes actual editor messages and retains two independent transf
     cube.click('#btnPlaySong');
     await click('group-Compose');
     assert.equal(project.view.editor,'notation');
-    assert.ok(byId('cube').hidden && !byId('tab').hidden);
-    await click('tab');
+    assert.ok(byId('cube').hidden && !byId('notation').hidden);
+    await click('notation');
     for(const group of ['Rhythm','Explore','Sound','Compose']) {
       await click('group-'+group);
       assert.equal(project.view.group,group);
       assert.equal(byId('planned').hidden,false);
       assert.ok(editors.hidden);
     }
-    assert.equal(project.view.editor,'tab');
+    assert.equal(project.view.editor,'notation');
     assert.ok(project.read(sourceId).dirty);
     const unload=new w.Event('beforeunload',{cancelable:true});
     w.dispatchEvent(unload);
