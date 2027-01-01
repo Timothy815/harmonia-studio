@@ -383,6 +383,14 @@ test('fifths runtime CSP allows Tailwind and Tone',async()=>{
   assert.match(csp,/style-src https:\/\/fonts\.googleapis\.com 'unsafe-inline'/);
   assert.match(csp,/font-src https:\/\/fonts\.gstatic\.com/);
 });
+// Tone's clock runs in a blob worker; blocked, PolySynth releases never fire and the fallback synth drones.
+test('Tone editors allow the blob clock worker',async()=>{
+  for (const app of ['tonnetz','fifths']) {
+    const h=await open(app);
+    const csp=h.w.document.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+    assert.ok(csp.split(';').map(s=>s.trim()).includes('worker-src blob:'),app);
+  }
+});
 
 const byStart=(a,b)=>a[0]-b[0]||a[2]-b[2]||a[1]-b[1]||a[3]-b[3];
 test('fifths chords() matches its export',async()=>{

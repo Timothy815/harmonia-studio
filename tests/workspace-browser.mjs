@@ -84,7 +84,8 @@ try {
   const assets=[];
   page.on('response',response=>{
     const url=new URL(response.url());
-    if(url.origin==='http://127.0.0.1:8732') assets.push({url,cache:response.headers()['cache-control']});
+    // Tone's clock worker is a blob: URL with this origin; only served files carry cache headers.
+    if(url.protocol==='http:' && url.origin==='http://127.0.0.1:8732') assets.push({url,cache:response.headers()['cache-control']});
   });
   await page.goto('http://127.0.0.1:8732/?workspace&independent');
   await layouts(page,'initial');

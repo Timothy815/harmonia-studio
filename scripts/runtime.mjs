@@ -348,7 +348,9 @@ export function runtime(app) {
   replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');
-  insert(head,`<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-${hash}' ${csp}; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">`);
+  // Tone's clock runs in a blob worker: blocked, scheduled releases never fire and held synth notes drone.
+  const worker=app==='cube'?'':" worker-src blob:;";
+  insert(head,`<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-${hash}' ${csp};${worker} object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">`);
   return html;
 }
 
