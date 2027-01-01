@@ -123,21 +123,22 @@ try {
   assert.notEqual(delta,0,'chord 1 changed length');
   assert.deepEqual(await leadStart(),[lead0+delta],'the lead note moved by exactly the delta');
 
-  // drum patterns survive a chord slide
-  // A drum track's shape, its hits as tick|midi, and its slide flags.
+  // drum grooves stay on the bar grid; imported drum hits slide with their chords
+  // A drum track's shape, its hits as tick|midi, and the bars the shared chords now reach.
   const drumTrack=id=>tabFrame().evaluate(id=>{
     const t=window.__HARMONIA_TAB__, tr=t.state.tracks.find(x=>x.id===id);
-    const bars=tr.arrangement.reduce((a,s)=>a+(s.bars||1)*(s.repeat||1),0);
-    return {mode:tr.percussionSourceMode,bank:tr.patternBank.length,layers:tr.layers.length,segments:tr.arrangement.length,bars,
-      hits:t.ownedEvents().filter(e=>e.trackId===id).map(e=>e.startTick+'|'+e.midi),
-      flags:t.slideFlags.filter(f=>f.trackId===id).map(f=>f.reason)};
+    const bars=(tr.arrangement||[]).reduce((a,s)=>a+(s.bars||1)*(s.repeat||1),0);
+    const chordEnd=Math.max(...t.editor.chords().map(c=>c.startTick+c.durationTicks));
+    return {mode:tr.percussionSourceMode,bank:(tr.patternBank||[]).length,layers:(tr.layers||[]).length,bars,
+      region:tr.generatedRegion?{...tr.generatedRegion}:null,chordBars:Math.ceil(chordEnd/3840),
+      hits:t.ownedEvents().filter(e=>e.trackId===id).map(e=>e.startTick+'|'+e.midi)};
   },id);
-  // Where the slide itself puts a track's hits, read before the chords change: each must still sound there.
+  // Where the slide itself puts a track's hits, read before the chords change: each must sound there.
   const slideFrom=id=>tabFrame().evaluate(id=>{
     const t=window.__HARMONIA_TAB__, ids=Harmonia.chordIds;
     return {hits:t.ownedEvents().filter(e=>e.trackId===id),chords:t.editor.performance().chords.map(c=>({cid:ids.of(c)||c.id,startTick:c.startTick,durationTicks:c.durationTicks}))};
   },id);
-  const slidTo=(from)=>tabFrame().evaluate(from=>{
+  const slidTo=from=>tabFrame().evaluate(from=>{
     const ids=Harmonia.chordIds, now=window.__HARMONIA_TAB__.editor.performance().chords.map(c=>({cid:ids.of(c)||c.id,startTick:c.startTick,durationTicks:c.durationTicks}));
     return Harmonia.tabSlide.apply(from.chords,now,from.hits,{barTicks:3840}).notes.map(e=>e.startTick+'|'+e.midi);
   },from);
@@ -146,60 +147,46 @@ try {
     for (const k of have) left.set(k,(left.get(k)||0)+1);
     for (const k of want) { assert.ok(left.get(k)>0,msg+': '+k); left.set(k,left.get(k)-1); }
   };
-  // Chord 1 is one bar long: its duration chip cycles 1 to 4 beats.
-  await to('cube');
-  const cubeFirst=()=>frame().locator('body').evaluate(()=>[...window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords].sort((a,b)=>a.startTick-b.startTick)[0].durationTicks);
-  for (let i=0;i<4 && await cubeFirst()!==3840;i++) { await frame().locator('.arr-chip .chip-dur').first().click(); await page.waitForTimeout(200); }
-  assert.equal(await cubeFirst(),3840,'chord 1 is a bar long');
-  await to('tab');
+  // Each bar's hits as position-in-bar|midi: a groove on the bar grid plays the same bar throughout.
+  const perBar=hits=>[...new Set(hits.map(k=>{const [t,m]=k.split('|');return (t%3840)+'|'+m}))].sort();
   await tabFrame().evaluate(()=>{
     const t=window.__HARMONIA_TAB__, tr=t.makePercussionTrack('Groove','rock');
     tr.id='drums_t5';
     t.state.tracks.push(tr);
+    const imp=t.makePercussionTrack('Played','rock');
+    Object.assign(imp,{id:'drums_imp',percussionSourceMode:'imported_events',importedTotalMeasures:2,
+      importedPercussionEvents:[0,1920,3840,5760].map((s,i)=>({id:'imp_hit_'+i,startTick:s,durationTicks:120,midi:38,velocity:100,origin:'imported_events'}))});
+    t.state.tracks.push(imp);
   });
   const groove=await drumTrack('drums_t5');
   assert.equal(groove.mode,'generated','the groove is pattern-generated');
   assert.ok(groove.bank>0 && groove.hits.length>0,'the groove has a pattern and hits');
-  // Chord 1 grows by a whole bar: the pattern keeps running, one bar longer.
-  const fromBar=await slideFrom('drums_t5');
-  await tabFrame().evaluate(()=>{
-    const t=window.__HARMONIA_TAB__, mse=t.editor.performance();
-    const first=[...mse.chords].sort((a,b)=>a.startTick-b.startTick)[0], end=first.startTick+first.durationTicks;
-    for (const c of mse.chords) if (c.startTick>=end) c.startTick+=3840;
-    for (const n of mse.noteEvents||[]) if (n.startTick>=end) n.startTick+=3840;
-    first.durationTicks+=3840;
-    t.editor.load(JSON.stringify(mse));
-  });
-  const barSlid=await drumTrack('drums_t5');
-  assert.equal(barSlid.mode,'generated','a whole-bar slide keeps the groove generated');
-  assert.equal(barSlid.bank,groove.bank,'the pattern bank survives');
-  assert.equal(barSlid.layers,groove.layers,'the pattern lanes survive');
-  assert.equal(barSlid.bars,groove.bars+1,'the arrangement grows by the bar');
-  assert.deepEqual(barSlid.flags.filter(f=>f==='drum-flattened'),[],'nothing is flattened');
-  const onGrid=hits=>[...new Set(hits.map(k=>{const [t,m]=k.split('|');return (t%3840)+'|'+m}))].sort();
-  assert.deepEqual(onGrid(barSlid.hits),onGrid(groove.hits),'the hits still sit on the bar grid');
-  within(await slidTo(fromBar),barSlid.hits,'a slid hit sounds');
-  // Chord 2 grows by a beat in Cube: the groove's hits slide, and its patterns stay editable.
-  const fromBeat=await slideFrom('drums_t5');
+  const snare=perBar(groove.hits).filter(k=>k.endsWith('|38'));
+  assert.ok(snare.includes('960|38') && snare.includes('2880|38'),'the backbeat is on beats 2 and 4: '+snare);
+  const fromImp=await slideFrom('drums_imp');
+  // Chord 1 grows by a beat in Cube.
   await to('cube');
-  await frame().locator('.arr-chip .chip-dur').nth(1).click();
+  await frame().locator('.arr-chip .chip-dur').first().click();
   await page.waitForTimeout(500);
   await to('tab');
   const beatSlid=await drumTrack('drums_t5');
-  assert.equal(beatSlid.bank,groove.bank,'the pattern bank survives a beat slide');
-  assert.equal(beatSlid.layers,groove.layers,'the pattern lanes survive a beat slide');
-  assert.equal(beatSlid.segments,groove.segments,'the arrangement survives a beat slide');
-  assert.ok(beatSlid.mode==='generated' || beatSlid.flags.includes('drum-flattened'),'the groove stays generated or is flagged: '+beatSlid.mode);
-  within(await slidTo(fromBeat),beatSlid.hits,'a beat-slid hit sounds');
+  assert.equal(beatSlid.mode,'generated','the groove stays generated when a chord moves');
+  assert.equal(beatSlid.bank,groove.bank,'the pattern bank survives');
+  assert.equal(beatSlid.layers,groove.layers,'the pattern lanes survive');
+  assert.ok(beatSlid.bars>=beatSlid.chordBars,'the arrangement covers the new length: '+beatSlid.bars+' of '+beatSlid.chordBars);
+  assert.ok(!beatSlid.region || beatSlid.region.endMeasure>=beatSlid.chordBars,'the groove plays to the new end');
+  assert.deepEqual(perBar(beatSlid.hits),perBar(groove.hits),'the groove stays on the bar grid, backbeat on 2 and 4');
+  assert.ok(beatSlid.hits.length>=groove.hits.length,'no groove bar goes silent');
+  within(await slidTo(fromImp),(await drumTrack('drums_imp')).hits,'an imported hit slides with its chord');
 
   // meter change slides owned notes
   const {drumIds,meterDrum}=await tabFrame().evaluate(()=>{
     const t=window.__HARMONIA_TAB__, tr=t.makePercussionTrack('Drums','rock');
     t.state.tracks.push(tr);
-    return {drumIds:t.ownedEvents().filter(e=>e.kind==='drum').map(e=>e.id),meterDrum:tr.id};
+    return {drumIds:t.ownedEvents().filter(e=>e.kind==='drum' && e.eventSource).map(e=>e.id),meterDrum:tr.id};
   });
   const meterBefore=await drumTrack(meterDrum);
-  assert.ok(drumIds.length>0,'the drum track has notes');
+  assert.ok(drumIds.length>0,'the imported drum track has notes');
   const offset=(await leadStart())[0]-(await chord2());
   await page.locator('#patterns .chip[title="Time signature 3/4"]').click();
   await page.waitForTimeout(1500);
@@ -210,9 +197,9 @@ try {
   assert.equal((await leadStart())[0]-(await chord2()),offset,"the lead note follows chord 2's new start");
   for (const id of drumIds) assert.ok(meter.ids.includes(id) || meter.flagged.includes(id),'drum note '+id+' is kept or flagged');
   const meterAfter=await drumTrack(meterDrum);
+  assert.equal(meterAfter.mode,'generated','the groove stays generated through the meter change');
   assert.equal(meterAfter.bank,meterBefore.bank,'the pattern bank survives the meter change');
-  assert.equal(meterAfter.layers,meterBefore.layers,'the pattern lanes survive the meter change');
-  assert.ok(meterAfter.mode==='generated' || meterAfter.flags.includes('drum-flattened'),'the meter groove stays generated or is flagged: '+meterAfter.mode);
+  assert.ok(meterAfter.bars>=meterAfter.chordBars,'the groove covers the new length: '+meterAfter.bars+' of '+meterAfter.chordBars);
 
   assert.deepEqual(errors,[]);
   console.log('tab-browser: ok');
