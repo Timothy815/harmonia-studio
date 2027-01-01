@@ -10,7 +10,7 @@
   const BARS = [[0.5, '½'], [1, '1'], [2, '2'], [4, '4']];
   const ACCENT = ['soft', 'normal', 'accent'];
 
-  function mount(root, {store, call, getMeter = () => store.meter, onMeter, metronome = {click: false, count: false}, onMetronome}) {
+  function mount(root, {store, call, getMeter = () => store.meter, onMeter, metronome = {click: false, count: false}, onMetronome, onDock}) {
     const doc = root.ownerDocument;
     const el = (tag, attrs, ...kids) => {
       const n = doc.createElement(tag);
@@ -31,12 +31,16 @@
     root.replaceChildren();
     const toggle = button('Collapse', 'ptoggle');
     toggle.setAttribute('aria-expanded', 'true');
+    // Stands in for the editor's own dock toggle, beside the drawer's; hidden for editors without a dock.
+    const dockBtn = button('Dock', 'pdock', 'Show or hide the editor dock');
+    dockBtn.hidden = true;
+    dockBtn.onclick = () => onDock?.(dockBtn.getAttribute('aria-expanded') !== 'true');
     const swing = el('input', {type: 'range', min: '0', max: '100', step: '1', value: String(store.swing), 'aria-label': 'Swing'});
     const swingValue = el('span', {class: 'pswingv'}, String(store.swing));
     // Click and Count follow the editor's transport and the piece's meter; both start off.
     const clickBtn = button('Click', 'chip', 'Click'), countBtn = button('Count', 'chip', 'Count beats');
     const counter = el('span', {class: 'pcount', 'aria-live': 'off'});
-    const head = el('div', {class: 'phead'}, el('strong', {}, 'Patterns'), toggle, clickBtn, countBtn, counter,
+    const head = el('div', {class: 'phead'}, el('strong', {}, 'Patterns'), toggle, dockBtn, clickBtn, countBtn, counter,
       el('label', {class: 'pswing'}, 'Swing ', swing, ' ', swingValue));
     const cards = el('div', {class: 'pcards', role: 'list'});
     const editor = el('div', {class: 'peditor'});
@@ -267,7 +271,12 @@
       render();
     }
     render();
-    return {refresh, select, beat, get selected() { return selected; }};
+    // null hides the Dock button; true or false shows whether the editor's dock is open.
+    function dock(open) {
+      dockBtn.hidden = open == null;
+      if (open != null) dockBtn.setAttribute('aria-expanded', String(!!open));
+    }
+    return {refresh, select, beat, dock, get selected() { return selected; }};
   }
 
   H.patternStrip = {mount};

@@ -375,8 +375,6 @@
       renderAll();
     },
     title:()=>state.projectTitle, playing:()=>state.playMode!=='stopped',
-    // The row the shared pattern drawer must stop above.
-    transport:()=>document.getElementById('playProgBtn')?.parentElement,
     // The transport position from the audio time the current cycle started at, for the shared click and counter.
     position() {
       const plan=activePlaybackPlan, ctx=editor.audio(), bpm=playbackLastBpm||96;

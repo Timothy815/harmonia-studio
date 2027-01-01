@@ -339,13 +339,24 @@ test('IT28 setPatterns rejects unknown payload keys',async()=>{
   assert.throws(()=>h.call('auditionChord',{id:1}),/Invalid/);
 });
 
-test('layout op reports the transport reserve',async()=>{
+test('layout op makes room for the drawer and reports the dock',async()=>{
   for(const app of ['cube','tonnetz','fifths']) {
     const h=await open(app);
     assert.ok(h.messages.find(m=>m.type==='ready').value.capabilities.includes('layout'),app);
-    const {reserve}=h.call('layout');
+    const {reserve,dock}=h.call('layout',{drawer:120});
     assert.ok(Number.isInteger(reserve) && reserve>=0,app+' reserve '+reserve);
-    assert.throws(()=>h.call('layout',{extra:1}),/Invalid/);
+    assert.equal(dock,app==='fifths' ? null : true,app+' dock');
+    assert.equal(h.w.document.getElementById('hostDrawerSpace').style.height,'120px',app);
+    h.call('layout',{drawer:0});
+    assert.equal(h.w.document.getElementById('hostDrawerSpace'),null,app);
+    assert.throws(()=>h.call('layout',{}),/Invalid/);
+    assert.throws(()=>h.call('layout',{drawer:-1}),/Invalid/);
+    if(app==='fifths') assert.throws(()=>h.call('dock',{open:false}),/Invalid/);
+    else {
+      assert.deepEqual(h.call('dock',{open:false}),{dock:false},app);
+      assert.deepEqual(h.call('dock',{open:false}),{dock:false},app);
+      assert.deepEqual(h.call('dock',{open:true}),{dock:true},app);
+    }
   }
 });
 test('fifths bridge answers summary, snapshot and export',async()=>{
