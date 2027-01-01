@@ -136,15 +136,18 @@
     }
   }
   // Transforms rebuild their steps, so the fingering is carried by step id. A chord whose harmony changed
-  // keeps it only if it is still that chord; a transpose (check false) always keeps it.
-  function hostCheckFingered(before, after, check=true) {
+  // keeps it only if it is still that chord. A semitone shift (shift: the transform's {shift, singleIdx})
+  // is a transpose: each shifted chord's fingering moves with it as a new record, so history keeps the old.
+  function hostCheckFingered(before, after, shift=null) {
     const was=new Map((before||[]).filter(s=>s?.id && s.hostFingered).map(s=>[s.id,s]));
     if (!was.size) return;
+    const moved=shift && (Number.isInteger(shift.singleIdx) ? new Set([after?.[shift.singleIdx]?.id]) : null);
     for (const step of after||[]) {
       const old=step?.id && was.get(step.id);
       if (!old) continue;
+      if (shift && (!moved || moved.has(step.id))) { step.hostFingered=Harmonia.fingering.transpose(old.hostFingered,shift.shift); continue; }
       if (!step.hostFingered) step.hostFingered=JSON.parse(JSON.stringify(old.hostFingered));
-      if (!check || hostChordIdentity(old)===hostChordIdentity(step)) continue;
+      if (shift || hostChordIdentity(old)===hostChordIdentity(step)) continue;
       if (!Harmonia.fingering.sameChord(step.hostFingered,hostStepPcs(step),hostStepBass(step))) delete step.hostFingered;
     }
   }

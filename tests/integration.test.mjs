@@ -935,13 +935,30 @@ test('undo restores the fingering',async()=>{
   assert.equal(tonnetz.w.document.querySelectorAll('#progStrip .host-fingered').length,1);
 });
 
-test('a Tonnetz transpose leaves the fingering in place',async()=>{
+// The editor's own Harmonia.fingering.transpose, returning plain objects for deep comparison.
+const realmTranspose=h=>({transpose:(r,n)=>JSON.parse(JSON.stringify(h.w.Harmonia.fingering.transpose(r,n)))});
+test('a Tonnetz transpose moves the fingering with the chord, octaves included, and undo restores it',async()=>{
   const {doc,record}=await fingeredShared();
-  const h=await receive('tonnetz',doc);
+  const h=await receive('tonnetz',doc), T=realmTranspose(h);
+  const shift=async n=>{ h.w.document.querySelector(`[data-td-shift="${n}"]`).click(); await settle(); };
   h.w.document.getElementById('scopeSectionBtn').click();
-  h.w.document.querySelector('[data-td-shift="2"]').click();
+  await shift(2);
+  const up=T.transpose(record,2);
+  assert.notDeepEqual(up,record);
+  assert.deepEqual(fingeredOut(h),up);
+  assert.deepEqual(h.call('chords')[0].midi,up.midis);
+  await shift(12);
+  assert.deepEqual(fingeredOut(h),T.transpose(up,12));
+  assert.deepEqual(h.call('chords')[0].midi,up.midis.map(m=>m+12));
+  await shift(-12);
+  assert.deepEqual(h.call('chords')[0].midi,up.midis);
+  // Undo steps back to the original fingering.
+  h.w.document.getElementById('undoProgBtn').click();
+  h.w.document.getElementById('undoProgBtn').click();
+  h.w.document.getElementById('undoProgBtn').click();
   await settle();
   assert.deepEqual(fingeredOut(h),record);
+  assert.deepEqual(h.call('chords')[0].midi,record.midis);
 });
 
 for (const [label,midis] of [['two-string',[64,67]],['inverted',[52,60,64,67]]]) test(`tonnetz sounds a ${label} fingered chord with no added bass`,async()=>{
@@ -989,20 +1006,32 @@ test('a Cube reduction change keeps an inverted fingering',async()=>{
   assert.equal(cube.w.document.querySelectorAll('.host-fingered').length,1);
 });
 
-test('a Cube section shift keeps the fingering, like a transpose',async()=>{
+test('a Cube section shift transposes the fingering, and undo restores it',async()=>{
   const {doc,record}=await fingeredShared();
-  const cube=await receive('cube',doc), S=cube.w.__CUBEDANCE_STUDIO__;
+  const cube=await receive('cube',doc), S=cube.w.__CUBEDANCE_STUDIO__, T=realmTranspose(cube);
   S.selectArrangementStep('A',0,{audition:false});
   cube.click('#transformScopeSwitch [data-tscope="section"]');
   assert.notEqual(S.requestSemitoneTransform(2,{forceImmediate:true})?.ok,false);
   await settle();
-  assert.deepEqual(fingeredOut(cube),record);
+  const up=T.transpose(record,2);
+  assert.notDeepEqual(up,record);
+  assert.deepEqual(fingeredOut(cube),up);
+  assert.deepEqual(cube.call('chords')[0].midi,up.midis);
   // Through the preview too.
   cube.click('#btnPreviewFirstToggle');
   assert.equal(S.requestSemitoneTransform(3)?.preview,true);
+  assert.deepEqual(fingeredOut(cube),up);
   assert.equal(S.applyPendingPreview(),true);
   await settle();
+  assert.deepEqual(fingeredOut(cube),T.transpose(up,3));
+  // Undo steps back through each transpose to the original fingering.
+  S.undo();
+  await settle();
+  assert.deepEqual(fingeredOut(cube),up);
+  S.undo();
+  await settle();
   assert.deepEqual(fingeredOut(cube),record);
+  assert.deepEqual(cube.call('chords')[0].midi,record.midis);
   // A single-chord shift is a new chord and drops it.
   cube.click('#btnPreviewFirstToggle');
   cube.click('#transformScopeSwitch [data-tscope="chord"]');
@@ -1010,6 +1039,68 @@ test('a Cube section shift keeps the fingering, like a transpose',async()=>{
   S.requestSemitoneTransform(2,{forceImmediate:true});
   await settle();
   assert.equal(fingeredOut(cube),undefined);
+});
+
+// Circle of Fifths with chord 1 received as the open C shape [x,3,2,0,1,0] at this capo.
+async function fifthsOpenC(capo=0) {
+  const src=await open('fifths');
+  src.call('activate');
+  // The shared progression carries the capo; Circle of Fifths takes it on import.
+  const capoSel=src.w.document.getElementById('capoSelect');
+  capoSel.value=String(capo);
+  capoSel.dispatchEvent(new src.w.Event('change'));
+  const doc=Harmonia.harmonySync.progression(src.call('export'));
+  const c=firstChord(doc);
+  const record={v:1,midis:[48,52,55,60,64],frets:[null,3,2,0,1,0],key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
+  Object.assign(c,{symbol:'C',rootPitchClass:0,bassPitchClass:0,pitchClasses:[0,4,7],resolvedMidiNotes:[...record.midis],
+    extensions:{...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}}});
+  const f=await open('fifths');
+  f.call('activate');
+  f.call('importHarmony',{text:JSON.stringify(doc)});
+  assert.equal(f.w.eval('state').capo,capo);
+  assert.deepEqual(fingeredOut(f),record);
+  return {f,record};
+}
+const transposeCard=(f,pc)=>{
+  f.w.document.getElementById('transposeTargetTonic').value=String(pc);
+  f.w.document.getElementById('applyTransposeBtn').click();
+};
+const firstSlot=f=>JSON.parse(JSON.stringify(f.w.eval('CanonicalTimelineResolver').resolveProjectTimeline(f.w.eval('state'),'all').chordPlacements[0].slot));
+
+test('hosted fifths transpose keeps the fingered shape',async()=>{
+  const {f,record}=await fifthsOpenC();
+  transposeCard(f,2);
+  await settle();
+  assert.deepEqual(firstSlot(f).frets,[null,5,4,2,3,2]);
+  assert.deepEqual(fingeredOut(f),{v:1,midis:[50,54,57,62,66],frets:[null,5,4,2,3,2],key:'2,6,9/2'});
+  assert.match(f.call('chords')[0].symbol,/^D(\/|$)/);
+  // Undo restores the open C.
+  f.w.document.getElementById('undoBtn').click();
+  await settle();
+  assert.deepEqual(fingeredOut(f),record);
+  assert.deepEqual(firstSlot(f).frets,[null,3,2,0,1,0]);
+});
+
+test('under a capo a hosted fifths transpose moves the fingering in the sounding frame',async()=>{
+  // Below the capo the open C is held with its absolute frets; up a fourth it fits above the capo again.
+  const {f,record}=await fifthsOpenC(3);
+  const T=realmTranspose(f);
+  assert.equal(firstSlot(f).capoBakedIn,true);
+  transposeCard(f,(f.w.eval('state').tonicPc+5)%12);
+  await settle();
+  const up=T.transpose(record,5);
+  assert.deepEqual(up.frets,[null,8,7,5,6,5]);
+  assert.deepEqual(fingeredOut(f),up);
+  assert.deepEqual(f.call('chords')[0].midi,up.midis);
+  const slot=firstSlot(f);
+  assert.equal(slot.capoBakedIn,false);
+  assert.deepEqual(slot.frets,[null,5,4,2,3,2]);
+  assert.match(f.call('chords')[0].symbol,/^D(\/|$)/);
+  // Back down a fourth it is below the capo once more and sounds the open C.
+  transposeCard(f,(f.w.eval('state').tonicPc+7)%12);
+  await settle();
+  assert.deepEqual(fingeredOut(f),record);
+  assert.equal(firstSlot(f).capoBakedIn,true);
 });
 
 test('patterns play over fingered notes',async()=>{

@@ -19,6 +19,33 @@
     r.midis.every(Number.isFinite) && typeof r.key === 'string' &&
     (r.frets === null || (Array.isArray(r.frets) && r.frets.length === 6));
 
+  // Standard tuning, low E to high E, and the highest fret the editors finger.
+  const GUITAR = {strings: [40, 45, 50, 55, 59, 64], maxFret: 15};
+  const fretMidis = (frets, strings) => frets.flatMap((f, i) => (f === null || f === undefined) ? [] : [strings[i] + f]);
+  // Each note, lowest first, on the lowest free string that reaches it, at its lowest fret.
+  function mapFrets(midis, {strings, maxFret}) {
+    const frets = strings.map(() => null);
+    for (const m of unique(midis)) {
+      const s = strings.findIndex((open, i) => frets[i] === null && m - open >= 0 && m - open <= maxFret);
+      if (s < 0) return null;
+      frets[s] = m - strings[s];
+    }
+    return frets;
+  }
+  // The same chord moved by semitones. A fretted shape slides along the neck, open strings included;
+  // below the nut it plays an octave up, and past the last fret it is re-fingered from its moved notes.
+  function transpose(rec, semitones, guitar = GUITAR) {
+    const d = Math.round(Number(semitones) || 0);
+    const [pcs = '', bass = '0'] = String(rec.key).split('/');
+    const key = chordKey(pcs.split(',').filter(x => x !== '').map(p => Number(p) + d), Number(bass) + d);
+    const shifted = rec.midis.map(m => Math.round(m) + d);
+    if (!Array.isArray(rec.frets)) return record({midis: shifted, frets: null, key});
+    let frets = rec.frets.map(f => (f === null || f === undefined) ? null : f + d);
+    if (frets.some(f => f !== null && f < 0)) frets = frets.map(f => f === null ? null : f + 12);
+    if (frets.some(f => f !== null && f > guitar.maxFret)) return record({midis: shifted, frets: mapFrets(shifted, guitar), key});
+    return record({midis: fretMidis(frets, guitar.strings), frets, key});
+  }
+
   // Marks each listed chord fingered; a fingered chord's resolvedMidiNotes are its fingered notes.
   function attach(mse, list) {
     const at = new Map((list || []).map(({startTick, fingered}) => [startTick, record(fingered)]));
@@ -45,5 +72,5 @@
     return Object.assign(doc.createElement('span'), {className: 'host-fingered', textContent: 'Fingered',
       title: 'Fingered in Circle of Fifths: plays exactly its fingered notes'});
   }
-  H.fingering = {chordKey, sameChord, attach, collect, tag};
+  H.fingering = {chordKey, sameChord, transpose, attach, collect, tag};
 })();

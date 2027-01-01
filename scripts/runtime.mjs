@@ -54,6 +54,9 @@ export function runtime(app) {
       '          slot.midis = fretsToMidis(slot.frets);\n          syncSlotAfterPitchEdit(slot, { voicingMode: \'caged\' });\n          renderAll();\n          auditionActiveChord();\n        });\n      });');
     insert("        const s = prog[i];\n        const safeQ = s.quality === 'custom' ? 'maj' : s.quality;",
       '        if (s.hostVoiced) { prevAvg = getFretStats(s.frets).avg; continue; }');
+    // Transposing a fingered chord slides its shape along the neck (scripts/fifths.js hostTransposeFingered).
+    replace('      } else if (slot.customVoicing && Array.isArray(slot.midis) && slot.midis.length) {\n        const nextMidis = slot.midis.map(m => Math.round(m) + delta);\n        slot.midis = nextMidis;\n        const mapped = mapMidisToFretsGlobal(nextMidis);\n        slot.frets = mapped.frets;\n        slot.unplayableNotes = mapped.unplayable;\n',
+      '      } else if (slot.customVoicing && Array.isArray(slot.midis) && slot.midis.length) {\n        hostTransposeFingered(slot, delta);\n');
     // Transposing moves the imported voicing by the same interval instead of re-voicing it.
     replace('        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);\n      } else {\n        const caged = getBestCagedShape(slot.rootPc, safeQ, prevAvg);',
       `        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);
@@ -174,7 +177,9 @@ export function runtime(app) {
     // A chord fingered in Circle of Fifths sounds exactly its fingered notes on every path.
     insert('  function resolveStepSoundingMidi(step, context = {}) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
     insert('  function pushUndo() {','    hostArmFingerCheck();');
-    // A section semitone shift is a transpose, so it keeps fingerings (immediate and through the preview).
+    // A section semitone shift is a transpose: each fingering moves with its chord (Harmonia.fingering.transpose),
+    // immediately and through the preview, and the finger check keeps the moved record.
+    replace('      nextArr[idx] = res.nextStep;\n    }',"      nextArr[idx] = res.nextStep;\n    }\n    if (state.transformScope === 'section') hostTransposeSteps(arr, nextArr, indices, delta);");
     replace('    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);',"    hostNoteTranspose(state.transformScope === 'section');\n    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);");
     replace('      state.pendingPreview = {\n        label,\n        secKey,',"      state.pendingPreview = {\n        label,\n        hostSectionShift: state.transformScope === 'section',\n        secKey,");
     replace('    const pv = state.pendingPreview;\n    pushUndo();','    const pv = state.pendingPreview;\n    hostNoteTranspose(pv.hostSectionShift);\n    pushUndo();');
@@ -277,8 +282,8 @@ export function runtime(app) {
     insert('pushHistory(`Clear ${SECTION_NAMES[state.activeSection]}`);','    removeOwnedNotes(state.progression);');
     replace('      applyPerformanceTransformForSteps(oSlice, nSlice, effPerfOpts);\n    }',
       '      applyPerformanceTransformForSteps(oSlice, nSlice, effPerfOpts);\n      syncOwnedPitches(oSlice,nSlice);\n    } else syncOwnedPitches(prevSteps,committed);');
-    // A transform that changes a fingered chord drops the fingering; a transpose keeps it (the fingering moves with it later).
-    insert('    } else syncOwnedPitches(prevSteps,committed);','    hostCheckFingered(prevSteps, committed, !(effPerfOpts && !effPerfOpts.op && effPerfOpts.shift));');
+    // A transform that changes a fingered chord drops the fingering; a transpose moves it with the chord.
+    insert('    } else syncOwnedPitches(prevSteps,committed);','    hostCheckFingered(prevSteps, committed, effPerfOpts && !effPerfOpts.op && effPerfOpts.shift ? effPerfOpts : null);');
     insert('    const committed = newSteps.map(cloneStep);','    syncOwnedPitches(origSnap,committed);\n    hostCheckFingered(origSnap,committed);');
     insert('  function resolveStepSoundingMidi(step, prevMidi = null, stepIdx = -1) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
     replace('        ...(s.geometryInferred ? { geometryInferred: true } : {})\n      };','        ...(s.geometryInferred ? { geometryInferred: true } : {}),\n        ...(s.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(s.hostFingered)) } : {})\n      };');

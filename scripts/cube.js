@@ -28,9 +28,13 @@
   const hostStepBass=step=>Number.isInteger(step.bassPitchClass) ? step.bassPitchClass : (step.rootPitchClass??hostStepPcs(step)[0]);
   // The chord a step is: its pitch-class set and bass. A new reduction view or spelling of the same notes is the same chord.
   const hostChordIdentity=step=>JSON.stringify([[...new Set(hostStepPcs(step).map(mod12h))].sort((a,b)=>a-b),mod12h(hostStepBass(step))]);
-  // A section semitone shift is a transpose: it keeps the fingering (Task 7 moves it with the chord).
+  // A section semitone shift is a transpose: each step's fingering moves with it, on the new steps only,
+  // so the undo snapshot keeps the old one. The finger check then keeps the moved record.
   let hostFingerTranspose=false;
   const hostNoteTranspose=section=>{ hostFingerTranspose=!!section; };
+  function hostTransposeSteps(before,after,indices,delta) {
+    for (const i of indices) if (before[i]?.hostFingered && after[i]) after[i].hostFingered=Harmonia.fingering.transpose(before[i].hostFingered,delta);
+  }
   // Every Cube edit pushes an undo snapshot first; once the edit has run, a chord that changed loses
   // a fingering that no longer fits it. Undo restores the snapshot, fingering included.
   // The check runs on a microtask, so a synchronous read straight after an edit still sees the old

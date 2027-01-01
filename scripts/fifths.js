@@ -94,6 +94,26 @@
     }
     return mse;
   }
+  // Transposing a fingered chord moves its record (Harmonia.fingering.transpose): the shape slides along
+  // the neck in the sounding frame. It goes back written under the capo when every fret clears the capo,
+  // otherwise with absolute frets and the capo baked in, as receiveFingerings stores it. The caller has
+  // already moved the root, bass and pitch classes by delta in the slot's old frame.
+  function hostTransposeFingered(slot,delta) {
+    const capo=hostCapo(), from=soundingShift(slot);
+    // A chord with notes off the fretboard moves by its notes, so none are lost.
+    const fretted=Array.isArray(slot.frets) && slot.frets.some(f=>f!==null && f!==undefined) && !(slot.unplayableNotes||[]).length;
+    const midis=slot.midis.map(m=>Math.round(m)+from);
+    const moved=Harmonia.fingering.transpose({v:1,midis,frets:fretted ? slot.frets.map(f=>f===null || f===undefined ? null : f+from) : null,
+      key:Harmonia.fingering.chordKey(midis,midis[0])},delta);
+    const mapped=moved.frets ? {frets:moved.frets,unplayable:[]} : mapMidisToFretsGlobal(moved.midis);
+    const written=mapped.frets.every(f=>f===null || f>=capo), to=written ? capo : 0, frame=from-to;
+    Object.assign(slot,{midis:moved.midis.map(m=>m-to),frets:mapped.frets.map(f=>f===null ? null : f-to),
+      unplayableNotes:mapped.unplayable.map(m=>m-to),capoBakedIn:!written});
+    if (!frame) return;
+    slot.rootPc=mod12(slot.rootPc+frame);
+    if (slot.bassPc!==null && slot.bassPc!==undefined) slot.bassPc=mod12(slot.bassPc+frame);
+    if (Array.isArray(slot.pitchClasses) && slot.pitchClasses.length) slot.pitchClasses=slot.pitchClasses.map(p=>mod12(p+frame));
+  }
   // A chord's drawer pattern, or null when it plays natively: no pattern yet, or as played.
   function hostedPattern(slot) {
     if (!hostPatterns?.enabled || !slot || slot.literalPitchLocked || slot.performanceSource==='imported_exact') return null;
