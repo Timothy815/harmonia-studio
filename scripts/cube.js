@@ -69,6 +69,8 @@
     stop:()=>{stopPlayback(); AudioEngine.silence()},
     arm:()=>AudioEngine.unmute(),
     selected:()=>(state.sections[state.activeSection]||[])[state.selectedStepIndex]?.id??null,
+    // The row the shared pattern drawer must stop above.
+    transport:()=>document.getElementById('btnPlaySec')?.parentElement,
     chords() {
       const out=[];
       let prev=null;

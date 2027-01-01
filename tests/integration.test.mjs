@@ -339,6 +339,15 @@ test('IT28 setPatterns rejects unknown payload keys',async()=>{
   assert.throws(()=>h.call('auditionChord',{id:1}),/Invalid/);
 });
 
+test('layout op reports the transport reserve',async()=>{
+  for(const app of ['cube','tonnetz','fifths']) {
+    const h=await open(app);
+    assert.ok(h.messages.find(m=>m.type==='ready').value.capabilities.includes('layout'),app);
+    const {reserve}=h.call('layout');
+    assert.ok(Number.isInteger(reserve) && reserve>=0,app+' reserve '+reserve);
+    assert.throws(()=>h.call('layout',{extra:1}),/Invalid/);
+  }
+});
 test('fifths bridge answers summary, snapshot and export',async()=>{
   const h=await open('fifths');
   h.call('activate');

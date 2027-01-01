@@ -164,6 +164,8 @@
       setTransposeMode('literal');
     },
     selected:()=>(state.progression||[])[state.selectedStepIdx]?.id??null,
+    // The row the shared pattern drawer must stop above.
+    transport:()=>document.getElementById('playProgBtn')?.parentElement,
     chords() {
       const out=[], ppq=TonnetzFileExchange.PPQ;
       let prev=null, cursor=0;

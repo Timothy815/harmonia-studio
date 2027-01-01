@@ -194,6 +194,8 @@
   const editor = {
     id:'fifths', version:'5.1.3',
     title:()=>state.projectTitle, playing:()=>state.playMode!=='stopped',
+    // The row the shared pattern drawer must stop above.
+    transport:()=>document.getElementById('playProgBtn')?.parentElement,
     // The held shared sections travel with the native snapshot so a native reload keeps them.
     snapshot() {
       const project=CircleOfFifthsFileExchange.serializeNativeProject();

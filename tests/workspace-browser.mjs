@@ -2,6 +2,56 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {layouts,warmCache,measure,threeEditors} from './navigation-browser.mjs';
+// The open drawer stops above each editor's transport row, so its play button stays clickable.
+async function transportsClear(browser) {
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(25000);
+  const play={cube:'#btnPlaySec',tonnetz:'#playProgBtn',fifths:'#playProgBtn'}, seen=[];
+  try {
+    await page.goto('http://127.0.0.1:8732/?workspace');
+    await page.waitForSelector('#workspace:not(.busy) + #editors iframe:not([hidden])');
+    for(const id of ['cube','tonnetz','fifths']) {
+      await page.setViewportSize({width:1280,height:850});
+      await page.click('#'+id);
+      await page.waitForSelector('#workspace:not(.busy) #'+id+'[aria-pressed=true]',{state:'attached'});
+      await page.waitForSelector('#workspace:not(.busy) + #editors iframe:not([hidden])');
+      await page.locator('#patterns .pbody').waitFor();
+      for(const width of [1280,390]) {
+        await page.setViewportSize({width,height:850});
+        let result;
+        for(let i=0;i<40;i++) {
+          await page.waitForTimeout(100);
+          result=await page.evaluate(selector=>{
+            const frame=document.querySelector('#editors iframe:not([hidden])'), f=frame.getBoundingClientRect();
+            const button=frame.contentDocument.querySelector(selector);
+            // A user scrolls a panel until the row shows; Tonnetz keeps it below its piano dock.
+            button.parentElement.scrollIntoView({block:'nearest'});
+            const b=button.getBoundingClientRect();
+            const row=button.parentElement.getBoundingClientRect();
+            const drawer=document.querySelector('#patterns .pbody').getBoundingClientRect();
+            const x=b.left+b.width/2, y=b.top+b.height/2;
+            const outer=document.elementFromPoint(f.left+x,f.top+y);
+            const inner=frame.contentDocument.elementFromPoint(x,y);
+            // A row in the upper half sits above the drawer; one in the lower half has the drawer stop above it.
+            const clear=drawer.bottom<=f.top+row.top+0.5 || drawer.top>=f.top+row.bottom-0.5;
+            return {drawerTop:drawer.top,drawerBottom:drawer.bottom,drawerHeight:drawer.height,rowTop:f.top+row.top,rowBottom:f.top+row.bottom,
+              clear,outer:outer===frame,inner:!!inner && (inner===button || button.contains(inner))};
+          },play[id]);
+          if(result.clear && result.outer && result.inner) break;
+        }
+        const where=id+' at '+width+' '+JSON.stringify(result);
+        assert.ok(result.clear,'drawer leaves the transport row clear: '+where);
+        assert.ok(result.drawerHeight>0,'drawer stays open: '+where);
+        assert.ok(result.outer && result.inner,'play button is hit: '+where);
+        seen.push(id+'@'+width+(result.drawerBottom<=result.rowTop+0.5?' drawer above':' row above'));
+      }
+    }
+    assert.deepEqual(errors,[]);
+    console.log('open drawer leaves every transport row clickable: '+seen.join(', '));
+  } finally {await page.close()}
+}
 const {chromium}=createRequire(import.meta.url)(process.argv[2] || 'playwright');
 const browser=await chromium.launch({executablePath:process.argv[3]});
 try {
@@ -123,8 +173,8 @@ try {
   assert.ok(await page.locator('#patterns .pbody').isVisible());
   const consoleErrors=[];
   page.on('console',m=>{if(m.type()==='error') consoleErrors.push(m.text())});
-  // The open drawer covers Cube's transport row, so start playback through the DOM.
-  await cube.locator('#btnPlaySong').evaluate(b=>b.click());
+  // The open drawer stops above Cube's transport row, so Play Song takes a real click.
+  await cube.locator('#btnPlaySong').click();
   await page.locator('#patterns .pstep').first().click();
   await page.waitForTimeout(500);
   await page.locator('#patterns .pstep').nth(2).click();
@@ -136,4 +186,5 @@ try {
   console.log('Chromium transfer, edit, download and return passed');
   await warmCache(browser);
   await threeEditors(browser);
+  await transportsClear(browser);
 } finally {await browser.close()}

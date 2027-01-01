@@ -80,6 +80,11 @@
       panic() {hostAudio.stop();return summary()},
       // Replace the progression through the editor's own importer (docs/NATIVE_SYNC.md).
       chords:()=>editor.chords(),
+      // Room the shared drawer leaves below the transport row, in this editor's viewport.
+      layout() {
+        const top=editor.transport?.()?.getBoundingClientRect().top;
+        return {reserve:Number.isFinite(top) && top>=innerHeight/2 ? Math.max(0,Math.ceil(innerHeight-top)) : 0};
+      },
       setPatterns({byChord,swing,silent}) {
         const plain=v=>v && typeof v==='object' && !Array.isArray(v);
         if (silent!==undefined && typeof silent!=='boolean') throw Error('Invalid patterns');
