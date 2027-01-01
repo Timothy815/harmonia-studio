@@ -70,8 +70,24 @@ test('transposeFingered falls back past fret 15',()=>{
   const d=F.transpose(high,3);
   assert.deepEqual(d.midis,high.midis.map(m=>m+3));
   assert.equal(d.key,'2,6,9/2');
-  assert.ok(d.frets===null || d.frets.every(f=>f===null || (f>=0 && f<=15)));
-  if (d.frets) assert.deepEqual(d.midis,fretMidis(d.frets));
+  // No six-string shape holds these notes, so the chord keeps them and is fingered on the keyboard.
+  assert.equal(d.frets,null);
+  // Where a shape does hold them, the moved notes are re-fingered lower on the neck.
+  const low=F.transpose({v:1,midis:[55,59],frets:[15,14,null,null,null,null],key:'7,11/7'},1);
+  assert.deepEqual(J(low),{v:1,midis:[56,60],frets:[null,null,null,1,1,null],key:'0,8/8'});
+});
+
+test('the fretboard mapper finds a playable shape when one exists, in the tightest span',()=>{
+  // Lowest string first puts middle C at the A string's 15th fret; one hand at the 5th fret plays it.
+  assert.deepEqual(F.mapFrets([60,64,67]),[null,null,null,5,5,3]);
+  // Lowest fret first leaves the G for the D string's 12th fret: the shape spans the neck.
+  const span=f=>{const on=f.filter(x=>x!==null && x>0);return Math.max(...on)-Math.min(...on)};
+  const e=F.mapFrets([52,59,64,67,71,76]);
+  assert.deepEqual(fretMidis(e),[52,59,64,67,71,76]);
+  assert.ok(span(e)<=4,'within one hand: '+JSON.stringify(e));
+  assert.deepEqual(F.mapFrets([48,52,55,60,64]),[null,3,2,0,1,0],'the open C shape');
+  assert.equal(F.mapFrets([30]),null,'below the low E');
+  assert.equal(F.mapFrets([40,41,42,43,44,45,46]),null,'more notes than strings');
 });
 
 test('keyboard-only fingerings shift by semitones',()=>{

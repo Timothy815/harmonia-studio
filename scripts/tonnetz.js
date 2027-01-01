@@ -154,6 +154,23 @@
     }
   }
   let requestedTone=false;
+  // The workspace's click replaces the native metronome, so the two never sound together.
+  var hostClickOwned=true, hostProgMark=null;
+  state.clickEnabled=false;
+  const nativeClickBtn=document.getElementById('clickToggleBtn');
+  if (nativeClickBtn) nativeClickBtn.style.display='none';
+  function hostClickCtx() {
+    try {
+      const raw=typeof Tone!=='undefined' && Tone.context && (Tone.context.rawContext || Tone.context._context || Tone.context);
+      if (raw && typeof raw.createOscillator==='function') return raw;
+    } catch {}
+    return nativeCtx || null;
+  }
+  // first restarts the count at the top of the progression; a later chord continues from the one before it.
+  function hostMarkStep(beats, first) {
+    const ctx=hostClickCtx(), prev=hostProgMark;
+    hostProgMark={at:ctx ? ctx.currentTime : 0, tick:first || !prev ? 0 : prev.tick+prev.beats*960, beats, bpm:state.bpm||84};
+  }
   const editor = {
     id:'tonnetz', version:'3.0.1',
     title:()=>state.songTitle, playing:()=>state.isPlayingProg,
@@ -165,9 +182,55 @@
       if (!result.ok) throw Error('tonnetz declined import');
       setTransposeMode('literal');
     },
+    // The piece's meter from the pattern drawer: lengths arrive already converted, so chords re-lay end to end.
+    setMeter(meter,lengths) {
+      const pm=window.TonnetzFileExchange.ensureProjectModel(), name=meter.join('/'), ts=pm.timeSignatureMap?.[0];
+      if (!lengths && state.tabSettings.timeSignature===name && (!ts || (ts.numerator===meter[0] && ts.denominator===meter[1]))) return;
+      state.tabSettings.timeSignature=name;
+      pm.timeSignatureMap=[{tick:0,numerator:meter[0],denominator:meter[1]}];
+      const sel=document.getElementById('tabTimeSigSelect');
+      if (sel) sel.value=name;
+      if (lengths) {
+        const ppq=TonnetzFileExchange.PPQ, byId=new Map(lengths.map(l=>[l.id,l.beats]));
+        const spans=(list,start)=>{
+          let cursor=start;
+          for (const step of list) {
+            const b=byId.get(step.id);
+            // A chord's own notes stretch with it and move with its start.
+            if (b) { step.beats=b; resizeOwnedNotes(step); }
+            const dur=Math.max(1,Math.round(Number.isFinite(step.durationTicks)&&step.durationTicks>0?step.durationTicks:(step.beats||2)*ppq));
+            if (Number.isFinite(step.startTick)) {
+              for (const note of ownedNotes(step)) note.startTick+=cursor-step.startTick;
+              step.startTick=cursor;
+            }
+            cursor+=dur;
+          }
+          return cursor;
+        };
+        let cursor=0;
+        for (const k of ['A','B','C']) {
+          const start=cursor, meta=pm.sectionMeta?.[k];
+          cursor=spans(state.sections[k]||[],start);
+          if (meta && Number.isFinite(meta.startTick)) { meta.startTick=start; meta.durationTicks=cursor-start; }
+        }
+        for (const es of pm.extraSections||[]) {
+          const start=cursor;
+          cursor=spans(es.steps||[],start);
+          if (Number.isFinite(es.startTick)) { es.startTick=start; es.durationTicks=cursor-start; }
+        }
+      }
+      updateProgressionUI();
+    },
     selected:()=>(state.progression||[])[state.selectedStepIdx]?.id??null,
     // The row the shared pattern drawer must stop above.
     transport:()=>document.getElementById('playProgBtn')?.parentElement,
+    // The transport position from the audio time the current chord started at, for the shared click and counter.
+    position() {
+      const mark=hostProgMark, ctx=mark && hostClickCtx();
+      if (!state.isPlayingProg || !ctx) return {playing:false, tick:0, bpm:state.bpm||84};
+      return {playing:true, tick:mark.tick+(ctx.currentTime-mark.at)*mark.bpm/60*960, bpm:mark.bpm};
+    },
+    audio:()=>hostClickCtx(),
     chords() {
       const out=[], ppq=TonnetzFileExchange.PPQ;
       let prev=null, cursor=0;

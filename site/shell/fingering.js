@@ -22,15 +22,26 @@
   // Standard tuning, low E to high E, and the highest fret the editors finger.
   const GUITAR = {strings: [40, 45, 50, 55, 59, 64], maxFret: 15};
   const fretMidis = (frets, strings) => frets.flatMap((f, i) => (f === null || f === undefined) ? [] : [strings[i] + f]);
-  // Each note, lowest first, on the lowest free string that reaches it, at its lowest fret.
-  function mapFrets(midis, {strings, maxFret}) {
-    const frets = strings.map(() => null);
-    for (const m of unique(midis)) {
-      const s = strings.findIndex((open, i) => frets[i] === null && m - open >= 0 && m - open <= maxFret);
-      if (s < 0) return null;
-      frets[s] = m - strings[s];
-    }
-    return frets;
+  // One string per note, every fret within reach: of all such shapes, the one whose fretted notes
+  // (open strings aside) span the fewest frets, then the one lowest on the neck. Null when none fits.
+  function mapFrets(midis, {strings, maxFret} = GUITAR) {
+    const notes = unique(midis), frets = strings.map(() => null);
+    let best = null, bestScore = null;
+    const place = i => {
+      if (i === notes.length) {
+        const on = frets.filter(f => f !== null && f > 0);
+        const score = on.length ? [Math.max(...on) - Math.min(...on), Math.max(...on)] : [0, 0];
+        if (!best || score[0] < bestScore[0] || (score[0] === bestScore[0] && score[1] < bestScore[1])) { best = [...frets]; bestScore = score; }
+        return;
+      }
+      strings.forEach((open, s) => {
+        const f = notes[i] - open;
+        if (frets[s] !== null || f < 0 || f > maxFret) return;
+        frets[s] = f; place(i + 1); frets[s] = null;
+      });
+    };
+    if (notes.length && notes.length <= strings.length) place(0);
+    return best;
   }
   // The same chord moved by semitones. A fretted shape slides along the neck, open strings included;
   // below the nut it plays an octave up, and past the last fret it is re-fingered from its moved notes.
@@ -72,5 +83,5 @@
     return Object.assign(doc.createElement('span'), {className: 'host-fingered', textContent: 'Fingered',
       title: 'Fingered in Circle of Fifths: plays exactly its fingered notes'});
   }
-  H.fingering = {chordKey, sameChord, transpose, attach, collect, tag};
+  H.fingering = {chordKey, sameChord, mapFrets, transpose, attach, collect, tag};
 })();

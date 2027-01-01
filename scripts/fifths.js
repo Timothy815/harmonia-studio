@@ -1,6 +1,12 @@
   // Circle of Fifths runs at the top level of its page script, so these hooks follow its DOMContentLoaded handler.
   // A chord fingered in Circle of Fifths plays its fingered notes; receiveFingerings restores its frets.
   const fingered=chord=>Boolean(chord?.extensions?.harmonia?.fingered);
+  // Hosted chords take the shared fretboard mapper's shape, as Cube Dance and Tonnetz do; notes no
+  // six-string shape holds fall back to the native mapper, which lists the ones it cannot place.
+  const hostMapFrets=midis=>{
+    const frets=Harmonia.fingering.mapFrets(midis);
+    return frets ? {frets,unplayable:[]} : mapMidisToFretsGlobal(midis);
+  };
   // A hosted import plays every chord's resolvedMidiNotes exactly, as Cube Dance and Tonnetz do.
   // The importer locks those pitches as literal; unlock them so the chord stays editable, and mark
   // the slot hostVoiced so CAGED re-voicing keeps it until the user changes that chord.
@@ -12,7 +18,7 @@
       const midis=chord?.resolvedMidiNotes;
       // As played chords keep the importer's imported_exact path and their recorded notes.
       if (!Array.isArray(midis) || !midis.length || chord.asPlayed || slot.performanceSource==='imported_exact') continue;
-      const mapped=mapMidisToFretsGlobal(midis);
+      const mapped=hostMapFrets(midis);
       Object.assign(slot,{midis:midis.map(Math.round),frets:mapped.frets,unplayableNotes:mapped.unplayable,
         performanceSource:'native',importedNoteEvents:null,literalPitchLocked:false,literalMidis:null,
         capoBakedIn:true,customVoicing:fingered(chord),voicingMode:'exact_midi',hostVoiced:true});
@@ -104,9 +110,10 @@
     const keyboard=hostKeyboardOnly(slot);
     const fretted=!keyboard && Array.isArray(slot.frets) && slot.frets.some(f=>f!==null && f!==undefined) && !(slot.unplayableNotes||[]).length;
     const midis=slot.midis.map(m=>Math.round(m)+from);
+    // Only the notes and frets are kept; the export names the chord from the slot's own root and pitch classes.
     const moved=Harmonia.fingering.transpose({v:1,midis,frets:fretted ? slot.frets.map(f=>f===null || f===undefined ? null : f+from) : null,
       key:Harmonia.fingering.chordKey(midis,midis[0])},delta);
-    const mapped=moved.frets ? {frets:moved.frets,unplayable:[]} : mapMidisToFretsGlobal(moved.midis);
+    const mapped=moved.frets ? {frets:moved.frets,unplayable:[]} : hostMapFrets(moved.midis);
     const written=mapped.frets.every(f=>f===null || f>=capo), to=written ? capo : 0, frame=from-to;
     Object.assign(slot,{midis:moved.midis.map(m=>m-to),frets:mapped.frets.map(f=>f===null ? null : f-to),
       unplayableNotes:mapped.unplayable.map(m=>m-to),capoBakedIn:!written});
@@ -143,10 +150,16 @@
     });
     return ids;
   }
+  // One id pass serves a whole synchronous render or export, instead of one timeline resolve per chord.
+  let passIds=null;
+  function passChordIds() {
+    if (!passIds) { passIds=hostChordIds(); queueMicrotask(()=>{passIds=null}); }
+    return passIds;
+  }
   // A chord's drawer pattern, or null when it plays natively: no pattern yet, or as played.
   function hostedPattern(slot) {
     if (!hostPatterns?.enabled || !slot || slot.literalPitchLocked || slot.performanceSource==='imported_exact') return null;
-    return hostPatterns.byChord[hostChordIds().get(slot)] || null;
+    return hostPatterns.byChord[passChordIds().get(slot)] || null;
   }
   // Rendered at 0 and shifted, so a chord's pattern does not depend on where the chord starts.
   function hostedSlotNotes(slot,startTick,durationTicks,capo) {
@@ -241,6 +254,43 @@
         mute:false,rec:hostNoteRec(e.midi),tonicPc,modeKey};
     });
   }
+  // The sheet and tab previews' events for measure m, at PPQ 960 from the barline and inside the meter.
+  // Native events scale from 16ths; patterned chords use the notes hostXmlMeasure writes, so triplets stay triplets.
+  // A strum's spread (at most 80 ticks) draws as one chord.
+  const HOST_STRUM_MERGE=120;
+  function hostPreviewEvents(m,events) {
+    const measureTicks=CanonicalTimelineResolver.measureTicks(state.timeSignature), out=[], hosted=new Set();
+    for (const ev of events) {
+      if (ev.hostSeg) { hosted.add(ev.hostSeg); continue; }
+      const startTick=ev.startTick*240, full=ev.ticks*240;
+      if (startTick>=measureTicks) continue;
+      const ticks=Math.min(full,measureTicks-startTick), d=ticks<full?hostXmlDurations(ticks)[0]:null;
+      out.push({...ev,startTick,ticks,...(d?{xmlType:d.type,dotted:d.dots>0}:{})});
+    }
+    hosted.forEach(seg=>{
+      const from=seg.startTick16*240, to=Math.min(measureTicks,from+seg.durTicks16*240), groups=[];
+      for (const n of hostSegNotes(seg).sort((a,b)=>a.start-b.start)) {
+        const g=groups[groups.length-1];
+        if (g && n.start-g.start<HOST_STRUM_MERGE) { g.items.push(n); g.end=Math.max(g.end,n.start+n.dur); }
+        else groups.push({start:n.start,end:n.start+n.dur,items:[n]});
+      }
+      const push=(start,len,g)=>hostXmlDurations(len).forEach((d,i)=>{
+        out.push({startTick:start,ticks:d.ticks,xmlType:d.type,dotted:d.dots>0,triplet:d.triplet,kind:g?'note':'rest',
+          tieStop:Boolean(g)&&(i>0||g.items.every(n=>n.tieStop)),
+          notes:g?[...new Map(g.items.map(n=>[n.midi,{...n.rec,midi:n.midi}])).values()].sort((a,b)=>a.midi-b.midi):[]});
+        start+=d.ticks;
+      });
+      let cursor=from;
+      groups.forEach((g,i)=>{
+        const end=Math.min(to,g.end,groups[i+1]?groups[i+1].start:Infinity);
+        if (g.start>cursor) push(cursor,g.start-cursor,null);
+        if (end>g.start) push(g.start,end-g.start,g);
+        cursor=Math.max(cursor,end);
+      });
+      if (cursor<to) push(cursor,to-cursor,null);
+    });
+    return out.sort((a,b)=>a.startTick-b.startTick);
+  }
   // Writes both staves of measure m into out; events are the native 16th-grid events of the measure.
   function hostXmlMeasure(out,m,events,includeTab,emitHarmony,tieVoices) {
     const notes=[], harmonies=[], hosted=new Set();
@@ -253,7 +303,7 @@
         tieStart:ev.tieStart,mute:ev.kind==='mute',rec:n,tonicPc,modeKey});
     }
     hosted.forEach(seg=>notes.push(...hostSegNotes(seg)));
-    const measureTicks=3840, spell=(n)=>midiToSpelledPitch(n.midi,n.tonicPc,n.modeKey,state.spellingPref);
+    const measureTicks=CanonicalTimelineResolver.measureTicks(state.timeSignature), spell=(n)=>midiToSpelledPitch(n.midi,n.tonicPc,n.modeKey,state.spellingPref);
     const staff=(staffNum,firstVoice)=>{
       const own=staffNum===2?notes.filter(n=>n.rec.tabStr!==null):notes;
       own.sort((a,b)=>a.start-b.start||b.dur-a.dur||a.midi-b.midi);
@@ -317,9 +367,29 @@
   }
   const editor = {
     id:'fifths', version:'5.1.3',
+    // The piece's meter from the pattern drawer. Chord lengths stay in bars, so they need no conversion.
+    setMeter(meter) {
+      const ts=state.timeSignature||{};
+      if (ts.numerator===meter[0] && ts.denominator===meter[1]) return;
+      state.timeSignature={numerator:meter[0],denominator:meter[1]};
+      renderAll();
+    },
     title:()=>state.projectTitle, playing:()=>state.playMode!=='stopped',
     // The row the shared pattern drawer must stop above.
     transport:()=>document.getElementById('playProgBtn')?.parentElement,
+    // The transport position from the audio time the current cycle started at, for the shared click and counter.
+    position() {
+      const plan=activePlaybackPlan, ctx=editor.audio(), bpm=playbackLastBpm||96;
+      if (state.playMode==='stopped' || !plan || !(plan.cycleDurationTicks>0) || !ctx) return {playing:false, tick:0, bpm};
+      const elapsed=ctx.currentTime-playbackCycleStartSec;
+      if (elapsed<0) return {playing:false, tick:0, bpm};
+      const cycle=plan.cycleDurationTicks/(plan.ticksPerQuarter||960)*960;
+      return {playing:true, tick:(elapsed*bpm/60*960)%cycle, bpm};
+    },
+    audio() {
+      try { const raw=Tone.context.rawContext||Tone.context._context||Tone.context; return typeof raw.createOscillator==='function' ? raw : null; }
+      catch { return null; }
+    },
     // The held shared sections travel with the native snapshot so a native reload keeps them.
     snapshot() {
       const project=CircleOfFifthsFileExchange.serializeNativeProject();
@@ -378,13 +448,14 @@
       for (const {slot,startTick,secKey} of CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements) {
         const f=SECTION_KEYS.includes(secKey) && map.get(startTick);
         if (!f) continue;
-        const mapped=f.frets ? {frets:f.frets,unplayable:[]} : mapMidisToFretsGlobal(f.midis);
+        const mapped=f.frets ? {frets:f.frets,unplayable:[]} : hostMapFrets(f.midis);
         const written=mapped.frets.every(x=>x===null || x>=capo);
         const shift=written ? capo : 0;
         Object.assign(slot,{customVoicing:true,midis:f.midis.map(m=>m-shift),frets:mapped.frets.map(x=>x===null ? null : x-shift)});
         // The shared root and spelling sound. A written chord goes back to its shape root and name, which
         // the export moves up by the capo again; a baked chord keeps the shared spelling, as hostVoice does.
-        syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:!written});
+        // Without a capo the shape is the sounding chord, so its shared name stays too.
+        syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:!written || !capo});
         Object.assign(slot,{capoBakedIn:!written,unplayableNotes:mapped.unplayable.map(m=>m-shift)});
         hostMarkKeyboard(slot,!f.frets);
         if (written) Object.assign(slot,{rootPc:mod12(slot.rootPc-capo),detectedName:null});

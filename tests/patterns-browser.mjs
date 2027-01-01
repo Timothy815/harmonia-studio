@@ -364,6 +364,66 @@ try {
     assert.deepEqual(up.fifths,swung.fifths.map(([s,d,m,v])=>[s,d,m+2,v]).sort(cmp),'every note moves up 2');
     await q.close();
   }
+  // The Quarter chip keeps the on-beat steps of the selected 8th pattern and says how many it dropped.
+  await page.bringToFront();
+  await page.locator('#patterns .pcard .ppick').first().click();
+  const stepsNow=()=>page.locator('#patterns .pstep').evaluateAll(b=>b.map(x=>x.title.split(' ').pop()));
+  const eighth=await stepsNow();
+  assert.equal(eighth.length,8,'the first chord holds a one-bar 8th pattern');
+  await page.locator('#patterns .chip[title="Subdivision Quarter"]').click();
+  assert.deepEqual(await stepsNow(),eighth.filter((_,i)=>i%2===0),'quarter grid keeps one step per beat');
+  const dropped=eighth.filter((a,i)=>i%2&&a!=='-').length;
+  assert.ok(dropped>0);
+  assert.equal(await page.locator('#patterns .pnote').innerText(),dropped+' steps between the new grid\'s steps dropped');
+  // The drawer's 3/4 control cuts the selected Campfire Strum to three beats and lists only 3/4 presets; 4/4 restores it.
+  const firstId=await page.locator('#patterns .pcard').first().getAttribute('data-id');
+  await page.evaluate(id=>Harmonia.patternStore.setPattern(id,Harmonia.patterns.preset('campfire')),firstId);
+  await page.locator('#patterns .pcard .ppick').first().click();
+  const chipName=()=>page.locator('#patterns .pcard').first().locator('small').textContent();
+  const menu=()=>page.locator('#patterns select[aria-label="Pattern"] option').allInnerTexts();
+  await page.locator('#patterns .chip[title="Time signature 3/4"]').click();
+  await page.waitForTimeout(500);
+  assert.equal((await stepsNow()).length,6,'an 8th pattern has six steps in 3/4');
+  assert.ok((await menu()).includes('Waltz arpeggio'));
+  assert.ok(!(await menu()).includes('Travis Pick'));
+  assert.equal(await chipName(),'Campfire Strum (cut)');
+  assert.equal(await page.locator('#patterns .chip[title="Time signature 3/4"]').getAttribute('aria-pressed'),'true');
+  await page.locator('#patterns .chip[title="Time signature 4/4"]').click();
+  await page.waitForTimeout(500);
+  assert.equal((await stepsNow()).length,8,'4/4 restores eight steps');
+  assert.equal(await chipName(),'Campfire Strum');
+  // The Circle of Fifths sheet preview draws a 3/4 meter.
+  await page.locator('#patterns .chip[title="Time signature 3/4"]').click();
+  await go('fifths');
+  await frame().locator('#scoreExportBtn').click();
+  const sheet=frame().locator('#scoreSheetSvgContainer svg');
+  await sheet.waitFor();
+  assert.match(await sheet.evaluate(s=>s.outerHTML),/3\/4/,'the sheet preview is in 3/4');
+  await frame().locator('#closeScoreExportBtn').click();
+  await page.locator('#patterns .chip[title="Time signature 4/4"]').click();
+  await page.waitForTimeout(500);
+  // Count follows each editor's transport: the highlighted beat moves while it plays. Tonnetz gives up its own click button.
+  const counted=async(play,stop)=>{
+    await frame().locator(play).dispatchEvent('click');
+    const seen=new Set();
+    for(let i=0;i<30;i++) {seen.add(await page.locator('#patterns .pcount .on').textContent().catch(()=>''));await page.waitForTimeout(100)}
+    await frame().locator(stop).dispatchEvent('click');
+    await page.waitForTimeout(300);
+    seen.delete('');
+    return seen.size;
+  };
+  assert.equal(await page.locator('#patterns button[title="Count beats"]').getAttribute('aria-pressed'),'false','Count is off by default');
+  assert.equal(await page.locator('#patterns button[title="Click"]').getAttribute('aria-pressed'),'false','Click is off by default');
+  await page.locator('#patterns button[title="Count beats"]').click();
+  assert.equal(await page.locator('#patterns .pcount span').count(),4,'4/4 counts four beats');
+  await go('cube');
+  assert.ok(await counted('#btnPlaySec','#btnStopPlay')>=2,'Cube Dance moves the counter');
+  await go('fifths');
+  assert.ok(await counted('#playProgBtn','#stopBtn')>=2,'Circle of Fifths moves the counter');
+  await go('tonnetz');
+  assert.ok(await counted('#playProgBtn','#playProgBtn')>=2,'Tonnetz moves the counter');
+  assert.ok(await frame().locator('#clickToggleBtn').isHidden(),'Tonnetz hides its own click button');
+  await page.locator('#patterns button[title="Count beats"]').click();
   assert.deepEqual(errors,[]);
   console.log('patterns-browser: ok ('+cubeNotes.length+' identical notes)');
 } finally {

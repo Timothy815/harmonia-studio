@@ -87,24 +87,27 @@
 }
 #patterns { flex:none; background:#11151e; border-top:1px solid var(--line); font-size:12px; color:#d2d9e6; position:relative; z-index:3 }
 #patterns[hidden],#patterns [hidden] { display:none }
-.phead { display:flex; align-items:center; gap:10px; padding:5px 8px }
+.phead { display:flex; align-items:center; gap:8px; padding:2px 8px; min-height:28px }
+.pcount { display:flex; gap:2px }
+.pcount span { min-width:16px; text-align:center; border-radius:4px; color:var(--muted); font-weight:600 }
+.pcount span.on { background:#38bdf8; color:#0b1220 }
 .pswing { margin-left:auto; display:flex; align-items:center; gap:4px }
-.pswing input { width:110px }
-.pbody { position:absolute; left:0; right:0; bottom:calc(100% + var(--drawer-reserve, 0px)); box-sizing:border-box; max-height:min(42dvh, calc(100dvh - var(--drawer-above, 0px) - var(--drawer-reserve, 0px))); overflow:auto; padding:8px; background:#11151e; border-top:1px solid var(--line); box-shadow:0 -8px 18px rgba(0,0,0,.45) }
-.pcards { display:flex; gap:5px; overflow-x:auto; padding-bottom:6px }
-.pcard { flex:none; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:6px; background:#191f2b; min-width:84px }
+.pswing input { width:90px }
+.pbody { position:absolute; left:0; right:0; bottom:calc(100% + var(--drawer-reserve, 0px)); box-sizing:border-box; max-height:min(42dvh, calc(100dvh - var(--drawer-above, 0px) - var(--drawer-reserve, 0px))); overflow:auto; padding:5px 8px; background:#11151e; border-top:1px solid var(--line); box-shadow:0 -8px 18px rgba(0,0,0,.45) }
+.pcards { display:flex; gap:4px; overflow-x:auto; padding-bottom:4px }
+.pcard { flex:none; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:6px; background:#191f2b; min-width:70px }
 .pcard.sel { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }
-.pcard .ppick { background:transparent; border:0; color:inherit; display:flex; flex-direction:column; align-items:flex-start; text-align:left }
+#patterns .pcard .ppick { background:transparent; border:0; color:inherit; display:flex; flex-direction:column; align-items:flex-start; text-align:left; padding:3px 7px; gap:0 }
 .pcard small { color:var(--muted); font-weight:400 }
-.pcard .plock { border:0; border-top:1px solid var(--line); border-radius:0 0 5px 5px; background:transparent; color:var(--muted); min-height:24px; padding:2px 8px }
+#patterns .pcard .plock { border:0; border-top:1px solid var(--line); border-radius:0 0 5px 5px; background:transparent; color:var(--muted); min-height:18px; padding:1px 7px; font-size:10px }
 .pcard .plock[aria-pressed=true] { color:#ffce80 }
-.peditor { border:1px solid var(--line); border-radius:8px; padding:6px; background:#0f141d }
-.prow { display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-bottom:6px }
-#patterns button,#patterns select { background:#212c40; color:inherit; border:1px solid #404a60 }
+.peditor { border:1px solid var(--line); border-radius:6px; padding:4px 6px; background:#0f141d }
+.prow { display:flex; flex-wrap:wrap; gap:3px; align-items:center; margin-bottom:3px }
+#patterns button,#patterns select { font:600 11px/1.2 system-ui,sans-serif; padding:3px 7px; border-radius:5px; min-height:24px; background:#212c40; color:inherit; border:1px solid #404a60 }
 #patterns .chip[aria-pressed=true] { background:#0b5a74; border-color:#38bdf8; color:#fff }
-.pgrid { display:grid; gap:3px; margin:4px 0 }
-.pgrid button { padding:6px 0; min-height:30px; text-align:center }
-.pacc button { font-size:10px; min-height:22px; color:var(--muted) }
+.pgrid { display:grid; gap:2px; margin:2px 0 }
+.pgrid button { padding:2px 0; min-height:24px; text-align:center }
+#patterns .pacc button { font-size:10px; min-height:16px; padding:0; color:var(--muted) }
 .pacc button[data-accent="2"] { color:#f0abfc }
 .pstep[data-action="D"] { background:#0c4a6e }
 .pstep[data-action="U"] { background:#312e81 }

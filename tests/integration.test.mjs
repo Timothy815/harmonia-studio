@@ -362,6 +362,19 @@ test('fifths bridge answers summary, snapshot and export',async()=>{
   for(const c of exported.chords) assert.equal(c.startTick%2,0,'even startTick');
   assert.ok(h.call('chords').length>0);
 });
+test('fifths export resolves chord ids once, not once per patterned chord',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const R=h.w.eval('CanonicalTimelineResolver'), resolve=R.resolveProjectTimeline;
+  let calls=0;
+  R.resolveProjectTimeline=(...a)=>{calls++;return resolve.apply(R,a)};
+  const count=()=>{calls=0;h.call('export');return calls};
+  const plain=count(), chords=h.call('chords'), P=h.w.Harmonia.patterns;
+  assert.ok(chords.length>=3);
+  h.call('setPatterns',{byChord:Object.fromEntries(chords.map(c=>[c.id,P.preset('travis')])),swing:0});
+  assert.ok(count()<=plain+1,'resolves per export, not per chord');
+  R.resolveProjectTimeline=resolve;
+});
 test('fifths stores under harmonia.fifths keys',async()=>{
   const h=await open('fifths'), d=h.w.document;
   h.call('activate');
@@ -382,6 +395,14 @@ test('fifths runtime CSP allows Tailwind and Tone',async()=>{
   assert.ok(script.includes('https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js'));
   assert.match(csp,/style-src https:\/\/fonts\.googleapis\.com 'unsafe-inline'/);
   assert.match(csp,/font-src https:\/\/fonts\.gstatic\.com/);
+});
+// Tone's clock runs in a blob worker; blocked, PolySynth releases never fire and the fallback synth drones.
+test('Tone editors allow the blob clock worker',async()=>{
+  for (const app of ['tonnetz','fifths']) {
+    const h=await open(app);
+    const csp=h.w.document.querySelector('meta[http-equiv="Content-Security-Policy"]').content;
+    assert.ok(csp.split(';').map(s=>s.trim()).includes('worker-src blob:'),app);
+  }
 });
 
 const byStart=(a,b)=>a[0]-b[0]||a[2]-b[2]||a[1]-b[1]||a[3]-b[3];
@@ -976,6 +997,42 @@ test('a Tonnetz transpose moves the fingering with the chord, octaves included, 
   assert.deepEqual(h.call('chords')[0].midi,record.midis);
 });
 
+test('a Tonnetz single-chord shift moves only that chord\'s fingering',async()=>{
+  const {doc,record}=await fingeredShared();
+  const h=await receive('tonnetz',doc), T=realmTranspose(h), d=h.w.document;
+  d.getElementById('scopeChordBtn').click();
+  const pills=()=>d.querySelectorAll('.prog-pill');
+  assert.ok(pills().length>1);
+  // Shifting the second chord leaves the fingered first chord as it was.
+  pills()[1].click();
+  d.querySelector('[data-td-shift="2"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),record);
+  assert.deepEqual(h.call('chords')[0].midi,record.midis);
+  pills()[0].click();
+  d.querySelector('[data-td-shift="2"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),T.transpose(record,2));
+});
+
+test('a Tonnetz previewed shift moves the fingering only when applied',async()=>{
+  const {doc,record}=await fingeredShared();
+  const h=await receive('tonnetz',doc), T=realmTranspose(h), d=h.w.document;
+  d.getElementById('scopeSectionBtn').click();
+  d.getElementById('previewModeBtn').click();
+  d.querySelector('[data-td-shift="3"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),record,'a preview changes nothing');
+  d.getElementById('tdCancelPrevBtn').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),record,'cancel keeps it');
+  d.querySelector('[data-td-shift="3"]').click();
+  d.getElementById('tdApplyPrevBtn').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),T.transpose(record,3));
+  assert.deepEqual(h.call('chords')[0].midi,T.transpose(record,3).midis);
+});
+
 for (const [label,midis] of [['two-string',[64,67]],['inverted',[52,60,64,67]]]) test(`tonnetz sounds a ${label} fingered chord with no added bass`,async()=>{
   const {doc,record}=await fingeredC(midis);
   const h=await receive('tonnetz',doc);
@@ -1061,7 +1118,7 @@ test('a Cube section shift transposes the fingering, and undo restores it',async
 });
 
 // Circle of Fifths with chord 1 received as the open C shape [x,3,2,0,1,0] at this capo.
-async function fifthsOpenC(capo=0) {
+async function fifthsOpenC(capo=0,shape={midis:[48,52,55,60,64],frets:[null,3,2,0,1,0]}) {
   const src=await open('fifths');
   src.call('activate');
   // The shared progression carries the capo; Circle of Fifths takes it on import.
@@ -1070,7 +1127,7 @@ async function fifthsOpenC(capo=0) {
   capoSel.dispatchEvent(new src.w.Event('change'));
   const doc=Harmonia.harmonySync.progression(src.call('export'));
   const c=firstChord(doc);
-  const record={v:1,midis:[48,52,55,60,64],frets:[null,3,2,0,1,0],key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
+  const record={v:1,...shape,key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
   Object.assign(c,{symbol:'C',rootPitchClass:0,bassPitchClass:0,pitchClasses:[0,4,7],resolvedMidiNotes:[...record.midis],
     extensions:{...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}}});
   const f=await open('fifths');
@@ -1078,13 +1135,30 @@ async function fifthsOpenC(capo=0) {
   f.call('importHarmony',{text:JSON.stringify(doc)});
   assert.equal(f.w.eval('state').capo,capo);
   assert.deepEqual(fingeredOut(f),record);
-  return {f,record};
+  return {f,record,doc};
 }
 const transposeCard=(f,pc)=>{
   f.w.document.getElementById('transposeTargetTonic').value=String(pc);
   f.w.document.getElementById('applyTransposeBtn').click();
 };
 const firstSlot=f=>JSON.parse(JSON.stringify(f.w.eval('CanonicalTimelineResolver').resolveProjectTimeline(f.w.eval('state'),'all').chordPlacements[0].slot));
+
+test('without a capo a received fingering keeps its typed chord name',async()=>{
+  const src=await open('fifths');
+  src.call('activate');
+  const doc=Harmonia.harmonySync.progression(src.call('export'));
+  const c=firstChord(doc);
+  const record={v:1,midis:[48,52,55,60,64],frets:[null,3,2,0,1,0],key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
+  Object.assign(c,{symbol:'Cmaj',rootPitchClass:0,bassPitchClass:0,pitchClasses:[0,4,7],resolvedMidiNotes:[...record.midis],
+    extensions:{...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}}});
+  const f=await open('fifths');
+  f.call('activate');
+  f.call('importHarmony',{text:JSON.stringify(doc)});
+  assert.equal(f.w.eval('state').capo,0);
+  assert.deepEqual(fingeredOut(f),record);
+  assert.equal(firstSlot(f).customSymbol,'Cmaj');
+  assert.equal(f.call('chords')[0].symbol,'Cmaj');
+});
 
 test('hosted fifths transpose keeps the fingered shape',async()=>{
   const {f,record}=await fifthsOpenC();
@@ -1120,6 +1194,20 @@ test('under a capo a hosted fifths transpose moves the fingering in the sounding
   await settle();
   assert.deepEqual(fingeredOut(f),record);
   assert.equal(firstSlot(f).capoBakedIn,true);
+});
+
+test('past the last fret Tonnetz and Circle of Fifths re-finger a shape alike',async()=>{
+  // C and E at the 15th and 14th frets, up a tone: past the last fret, so both re-finger D and F# at the 7th.
+  const {f,doc}=await fifthsOpenC(0,{midis:[60,64],frets:[null,15,14,null,null,null]});
+  const want={v:1,midis:[62,66],frets:[null,null,null,7,7,null],key:'2,6,9/2'};
+  transposeCard(f,(f.w.eval('state').tonicPc+2)%12);
+  await settle();
+  assert.deepEqual(fingeredOut(f),want,'fifths');
+  assert.deepEqual(firstSlot(f).frets,want.frets);
+  const t=await receive('tonnetz',doc);
+  t.w.document.querySelector('[data-td-shift="2"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(t),want,'tonnetz');
 });
 
 test('a keyboard-only fingering moves by semitones in all three editors, with no octave jump',async()=>{
@@ -1275,4 +1363,133 @@ test('fifths chord ids follow the chord, not its position',async()=>{
   fresh.call('activate');
   fresh.call('importHarmony',{text:JSON.stringify(saved)});
   assert.deepEqual(fresh.call('chords').map(c=>c.id),ids);
+});
+
+// Time signatures: the drawer's meter reaches each editor's native export.
+async function midiBytes(h,button) {
+  let blob=null;
+  h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';}; h.w.URL.revokeObjectURL=()=>{};
+  h.w.HTMLAnchorElement.prototype.click=function(){};
+  h.click(button);
+  return [...new Uint8Array(await blob.arrayBuffer())];
+}
+const hasMeta=(bytes,seq)=>bytes.some((_,i)=>seq.every((b,k)=>bytes[i+k]===b));
+const inThree=h=>h.call('chords').map(c=>({id:c.id,beats:3}));
+const stable=doc=>{const d=JSON.parse(JSON.stringify(doc)); delete d.metadata.exportedAt; return d;};
+
+for (const [app,button] of [['cube','#btnExportMidi'],['tonnetz','#exportMidiBtn']]) {
+  test(`IT-M${app==='cube'?1:2} ${app} setMeter exports 3/4 with converted lengths`,async()=>{
+    const h=await open(app);
+    if (app==='tonnetz') { await stage(h,ref); h.call('activate'); }
+    const lengths=inThree(h);
+    h.call('setMeter',{meter:[3,4],lengths});
+    const doc=live(h);
+    assert.equal(doc.timeSignatureMap[0].numerator,3);
+    assert.equal(doc.metadata.timeSignature.numerator,3);
+    assert.deepEqual(doc.chords.map(c=>c.durationTicks),lengths.map(()=>2880));
+    const starts=doc.chords.map(c=>c.startTick);
+    assert.deepEqual(starts,starts.map((_,i)=>i*2880),'chords follow one another');
+    assert.ok(hasMeta(await midiBytes(h,button),[0xFF,0x58,0x04,3,2]),'MIDI carries a 3/4 time signature');
+  });
+}
+
+test('IT-M3 the Cube beat cycle in 3/4 runs 3, 6, 1',async()=>{
+  const h=await open('cube');
+  const [first]=h.call('chords');
+  h.call('setMeter',{meter:[3,4],lengths:[{id:first.id,beats:3}]});
+  h.click('.chip-dur');
+  assert.equal(h.call('chords')[0].durationTicks,6*960);
+  h.click('.chip-dur');
+  assert.equal(h.call('chords')[0].durationTicks,960);
+});
+
+test('IT-M4 a 4/4 setMeter with no lengths leaves both exports unchanged',async()=>{
+  for (const app of ['cube','tonnetz']) {
+    const h=await open(app);
+    const before=stable(live(h));
+    assert.equal(before.timeSignatureMap[0].numerator,4);
+    h.call('setMeter',{meter:[4,4],lengths:null});
+    assert.deepEqual(stable(live(h)),before);
+  }
+});
+
+// Each measure's length in ticks: the first voice's note and forward durations, chord notes counted once.
+function measureLengths(xml) {
+  const div=Number(xml.match(/<divisions>(\d+)<\/divisions>/)[1]);
+  return [...xml.matchAll(/<measure number="\d+"[^>]*>([\s\S]*?)<\/measure>/g)].map(([,body])=>{
+    let t=0;
+    for (const [,fwd,n] of body.split('<backup>')[0].matchAll(/<forward>\s*<duration>(\d+)<\/duration>|<note[ >]([\s\S]*?)<\/note>/g))
+      if (fwd) t+=Number(fwd); else if (!n.includes('<chord/>')) t+=Number(n.match(/<duration>(\d+)/)[1]);
+    return t*960/div;
+  });
+}
+test('IT-M5 fifths setMeter exports 3/4 exchange, MusicXML and MIDI',async()=>{
+  for (const patterned of [false,true]) {
+    const h=await open('fifths');
+    h.call('activate');
+    h.call('setMeter',{meter:[3,4],lengths:null});
+    const chords=h.call('chords');
+    assert.ok(chords.length>=2);
+    if (patterned) h.call('setPatterns',{byChord:{[chords[0].id]:h.w.Harmonia.patterns.preset('w-waltz')},swing:0});
+    const doc=live(h);
+    assert.equal(doc.timeSignatureMap[0].numerator,3);
+    assert.deepEqual(doc.chords.map(c=>c.durationTicks),chords.map(()=>2880));
+    const xml=await fifthsXml(h);
+    assert.match(xml,/<beats>3<\/beats>/);
+    assert.deepEqual(measureLengths(xml),chords.map(()=>2880),'one 3-beat measure per chord'+(patterned?' (patterned)':''));
+    assert.ok(hasMeta(await midiBytes(h,'#exportMidiBtn'),[0xFF,0x58,0x04,3,2]),'MIDI carries a 3/4 time signature');
+    assert.deepEqual(h.errors,[]);
+  }
+});
+test('IT-M6 fifths patterned playback in 3/4 keeps each chord inside its bar',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  h.call('setMeter',{meter:[3,4],lengths:null});
+  const P=h.w.Harmonia.patterns, chords=h.call('chords');
+  assert.deepEqual(chords.map(c=>[c.startTick,c.durationTicks]),chords.map((_,i)=>[i*2880,2880]),'chords are one 3/4 bar each');
+  h.call('setPatterns',{byChord:Object.fromEntries(chords.map(c=>[c.id,P.preset('w-waltz')])),swing:0});
+  const notes=h.w.buildTimelineEvents().filter(e=>e.kind==='note');
+  chords.forEach((c,i)=>{
+    const lo=i*2880, hi=lo+2880, mine=notes.filter(e=>e.tick>=lo && e.tick<hi);
+    assert.ok(mine.some(e=>e.tick===lo),'chord '+i+' starts at '+lo);
+    assert.deepEqual([...new Set(mine.map(e=>e.tick-lo))].sort((a,b)=>a-b),[0,960,1920],'waltz onsets in bar '+i);
+    for (const e of mine) assert.ok(e.tick+e.durationTicks<=hi,'note at '+e.tick+' ends by '+hi);
+  });
+  assert.deepEqual(h.errors,[]);
+});
+// The sheet and tab previews draw each measure from these events (PPQ 960 from the barline).
+const previewOf=(h,m)=>[...h.w.hostPreviewEvents(m,h.w.buildMeasureEvents(m,'sustain'))];
+test('IT-M7 fifths previews place a triplet pattern where the MusicXML does',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const P=h.w.Harmonia.patterns, [c]=h.call('chords');
+  const triplets={...P.resize(P.preset('campfire'),{subdiv:'3'}),steps:Array(12).fill('H'),accents:Array(12).fill(1)};
+  h.call('setPatterns',{byChord:{[c.id]:triplets},swing:0});
+  const xmlOnsets=[...new Set(within(c,await fifthsXml(h)).map(n=>n.start-c.startTick))];
+  assert.deepEqual(xmlOnsets,Array.from({length:12},(_,i)=>i*320),'MusicXML writes eighth triplets');
+  const m=h.w.collectExportMeasures('active')[0], evs=previewOf(h,m);
+  assert.deepEqual(evs.filter(e=>e.kind==='note' && !e.tieStop).map(e=>e.startTick),xmlOnsets,'the preview strikes at the exported onsets');
+  assert.ok(evs.filter(e=>e.kind==='note').every(e=>e.triplet && e.xmlType==='eighth'),'each strike is an eighth triplet');
+  assert.match(h.w.renderScoreSheetSvg('active','sustain'),/class="tuplet"[^>]*>3<\/text>/,'the sheet marks the triplets');
+  assert.deepEqual(h.errors,[]);
+});
+test('IT-M8 fifths previews draw 3/4 measures with three beats',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  h.call('setMeter',{meter:[3,4],lengths:null});
+  const chords=h.call('chords');
+  h.call('setPatterns',{byChord:{[chords[0].id]:h.w.Harmonia.patterns.preset('w-waltz')},swing:0});
+  const measures=h.w.collectExportMeasures('active');
+  assert.equal(measures.length,chords.length);
+  measures.forEach((m,i)=>{
+    const evs=previewOf(h,m);
+    assert.equal(evs.reduce((s,e)=>s+e.ticks,0),2880,'measure '+i+' holds three beats');
+    assert.ok(evs.every(e=>e.startTick+e.ticks<=2880),'measure '+i+' stays inside its bar');
+  });
+  assert.deepEqual(previewOf(h,measures[0]).filter(e=>e.kind==='note').map(e=>e.startTick),[0,960,1920],'the waltz strikes each beat');
+  const svg=h.w.renderScoreSheetSvg('active','sustain');
+  assert.match(svg,/· 3\/4/,'the sheet header says 3/4');
+  assert.doesNotMatch(svg,/· 4\/4/);
+  assert.ok(h.w.generateAsciiTab('active','sustain').length>0);
+  assert.deepEqual(h.errors,[]);
 });

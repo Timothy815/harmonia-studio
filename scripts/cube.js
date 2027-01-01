@@ -61,6 +61,7 @@
       if (changed) renderAll();
     });
   }
+  var hostPlayStart=null;
   const editor = {
     id:'cube', version:APP_VERSION,
     title:()=>state.projectTitle, playing:()=>state.isPlaying,
@@ -71,6 +72,13 @@
     selected:()=>(state.sections[state.activeSection]||[])[state.selectedStepIndex]?.id??null,
     // The row the shared pattern drawer must stop above.
     transport:()=>document.getElementById('btnPlaySec')?.parentElement,
+    // The transport position from the audio time playback started at, for the shared click and counter.
+    position() {
+      const start=hostPlayStart, ctx=start && AudioEngine.ensureCtx();
+      if (!state.isPlaying || !ctx) return {playing:false, tick:0, bpm:Number(state.bpm)||84};
+      return {playing:true, tick:(ctx.currentTime-start.at)*start.bpm/60*PPQ, bpm:start.bpm};
+    },
+    audio:()=>AudioEngine.ensureCtx(),
     chords() {
       const out=[];
       let prev=null;
@@ -102,6 +110,25 @@
       for (const step of hostSteps()) {
         const f=!step.isRest && map.get(Number.isFinite(step.startTick)?step.startTick:0);
         if (f) step.hostFingered={...f,midis:[...f.midis],frets:f.frets?[...f.frets]:null};
+      }
+      renderAll();
+    },
+    // The piece's meter from the pattern drawer: lengths arrive already converted, so chords re-lay end to end.
+    setMeter(meter,lengths) {
+      const ts=state.timeSignature||{};
+      if (!lengths && ts.numerator===meter[0] && ts.denominator===meter[1]) return;
+      state.timeSignature={numerator:meter[0],denominator:meter[1]};
+      state.importedTimeSigMap=null;
+      if (lengths) {
+        const byId=new Map(lengths.map(l=>[l.id,l.beats]));
+        for (const step of hostSteps()) {
+          const b=byId.get(step.id);
+          if (b) { step.beats=b; step.durationTicks=b*PPQ; }
+          step.hasExplicitTiming=false;
+        }
+        for (const es of state.extraSections||[]) es.hasExplicitTiming=false;
+        state.timelineMode='authored';
+        recomputeSectionTicks({forceSequential:true});
       }
       renderAll();
     },

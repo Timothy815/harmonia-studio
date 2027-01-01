@@ -55,7 +55,19 @@
     await push(channel,true);
     return list;
   }
-  const restorer=channel=>head=>rekey(channel,head.mse?.extensions?.harmonia?.patterns);
+  // The meter of the content being loaded wins; it is already in that meter, so no lengths are sent.
+  const restorer=channel=>async head=>{
+    const meter=Harmonia.meter.fromExchange(head.mse);
+    const list=await rekey(channel,head.mse?.extensions?.harmonia?.patterns);
+    if(!Harmonia.meter.same(patternStore.meter,meter)) {
+      quiet=true;
+      try {patternStore.adoptMeter(meter)} finally {quiet=false}
+      await push(channel,true);
+    }
+    await channel.call('setMeter',{meter,lengths:null});
+    strip.refresh(list);
+    return list;
+  };
   async function flush() {
     if(busy) {flushTimer=setTimeout(flush,200);return}
     const channel=active;
@@ -76,7 +88,27 @@
       update();
     }
   }
-  const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload)});
+  // The piece's meter: the store cuts or restores each chord's pattern and length, and the active editor takes the new lengths.
+  async function applyMeter(meter) {
+    const channel=active;
+    if(!synced(channel) || Harmonia.meter.same(patternStore.meter,meter)) return;
+    await channel.call('stop');
+    const {lengths}=patternStore.setMeter(meter,await channel.call('chords'));
+    await channel.call('setMeter',{meter,lengths});
+    strip.refresh(await rekey(channel,null));
+  }
+  Harmonia.applyMeter=applyMeter;
+  // The click and beat counter are per-browser preferences, off until turned on.
+  const metronome={click:false,count:false};
+  try {metronome.click=localStorage.getItem('harmonia.click')==='1';metronome.count=localStorage.getItem('harmonia.count')==='1'} catch {}
+  const sendClick=async channel=>{try {await channel.call('setClick',{...metronome})} catch {}};
+  const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload),
+    onMeter:meter=>applyMeter(meter).catch(e=>status('Stopped · '+e.message)),
+    metronome, onMetronome:next=>{
+      Object.assign(metronome,next);
+      try {localStorage.setItem('harmonia.click',next.click?'1':'0');localStorage.setItem('harmonia.count',next.count?'1':'0')} catch {}
+      for(const channel of channels()) sendClick(channel);
+    }});
   // Loop is a workspace choice that both editors honor; it defaults to on.
   let loop=true;
   try {loop=localStorage.getItem('harmonia.loop')!=='0'} catch {}
@@ -110,8 +142,9 @@
     if(active!==channel) return;
     const frame=channel.frame, box=root.getBoundingClientRect();
     // In the shell the row's top is the frame's top plus (editor viewport height - reserve); the drawer ends there.
+    // The body is positioned from inside the strip's top border, so measure from there.
     const rowTop=frame.getBoundingClientRect().top+frame.clientHeight-reserve;
-    const shell=reserve ? Math.max(0,Math.ceil(box.top-rowTop)) : 0;
+    const shell=reserve ? Math.max(0,Math.ceil(box.top+root.clientTop-rowTop)) : 0;
     root.style.setProperty('--drawer-reserve',shell+'px');
     // Everything from the viewport's bottom up to the editor's top, less the reserve, stays off limits.
     root.style.setProperty('--drawer-above',Math.ceil(innerHeight-box.top+frame.getBoundingClientRect().top)+'px');
@@ -338,6 +371,7 @@
           if(entered.loaded==='none') await rekey(channel,null);
         }
         await sendLoop(channel);
+        await sendClick(channel);
         channel.status=await channel.call('activate');
       }
       project.select(id,channel?.documentId);
@@ -363,7 +397,8 @@
     update();
   }
   async function open(app) {
-    const channel=Harmonia.connect(app,$('editors'),update);
+    // A stopped editor clears the highlighted beat.
+    const channel=Harmonia.connect(app,$('editors'),c=>{if(c===active && !c.status.playing) strip.beat(0);update(c)},undefined,(c,{beat})=>{if(c===active) strip.beat(beat)});
     try {
       await channel.ready;
       channel.frame.contentWindow.addEventListener('keydown',shortcut,true);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const ctx = vm.createContext({Harmonia: {}});
-for (const f of ['pattern-presets.js', 'patterns.js', 'pattern-state.js']) vm.runInContext(fs.readFileSync(new URL('../site/shell/' + f, import.meta.url), 'utf8'), ctx);
+for (const f of ['pattern-presets.js', 'patterns.js', 'meter.js', 'pattern-state.js']) vm.runInContext(fs.readFileSync(new URL('../site/shell/' + f, import.meta.url), 'utf8'), ctx);
 const PS = vm.runInContext('Harmonia.patternState', ctx);
 const P = vm.runInContext('Harmonia.patterns', ctx);
 const J = x => JSON.parse(JSON.stringify(x));
@@ -178,4 +178,156 @@ test('fromMse takes asPlayed from the current chord', () => {
   assert.equal(s.entry('a').asPlayed, true);
   assert.equal(s.entry('a').locked, true);
   assert.equal(s.entry('b').asPlayed, false);
+});
+
+const two = () => [ch('a', 0), ch('b', 3840)];
+const campfire = () => {
+  const s = PS.create({});
+  s.reconcile(two());
+  s.setPattern('a', P.preset('campfire'));
+  s.setPattern('b', P.preset('campfire'));
+  return s;
+};
+// What the editor does with the lengths the store returns.
+const relength = (cs, lengths) => {
+  let t = 0;
+  return cs.map((c, i) => { const d = lengths[i].beats * 960; const n = {...c, startTick: t, durationTicks: d}; t += d; return n; });
+};
+
+test('cut then restore', () => {
+  const s = campfire();
+  const start = J(s.entry('a').pattern);
+  let cs = two();
+  const r = s.setMeter([3, 4], cs);
+  assert.deepEqual(J(s.meter), [3, 4]);
+  assert.deepEqual(J(r.lengths), [{id: 'a', beats: 3}, {id: 'b', beats: 3}]);
+  for (const id of ['a', 'b']) {
+    assert.equal(s.entry(id).pattern.steps.length, 6);
+    assert.equal(s.entry(id).pattern.cut, true);
+    assert.deepEqual(J(s.entry(id).pattern.meter), [3, 4]);
+  }
+  cs = relength(cs, r.lengths);
+  s.reconcile(cs);
+  const back = s.setMeter([4, 4], cs);
+  assert.deepEqual(J(back.lengths), [{id: 'a', beats: 4}, {id: 'b', beats: 4}]);
+  assert.deepEqual(J(s.entry('a').pattern), start);
+  assert.deepEqual(J(s.entry('b').pattern), start);
+});
+
+test('round trip x3', () => {
+  const s = campfire();
+  const start = J(s.toMse(two()));
+  let cs = two();
+  for (let i = 0; i < 3; i++) {
+    cs = relength(cs, s.setMeter([3, 4], cs).lengths); s.reconcile(cs);
+    cs = relength(cs, s.setMeter([4, 4], cs).lengths); s.reconcile(cs);
+  }
+  const end = J(s.toMse(cs));
+  for (const c of end.chords) delete c.orig;
+  for (const c of start.chords) delete c.orig;
+  assert.deepEqual(end, start);
+  assert.deepEqual(cs.map(c => c.durationTicks), [3840, 3840]);
+});
+
+test('edit in 3/4 keeps edits', () => {
+  const s = campfire();
+  const start = J(s.entry('b').pattern);
+  let cs = two();
+  cs = relength(cs, s.setMeter([3, 4], cs).lengths); s.reconcile(cs);
+  s.setPattern('a', {...J(s.entry('a').pattern), steps: ['D', '-', 'D', 'U', 'D', 'U'], presetId: null, name: 'Custom'});
+  assert.equal(s.entry('a').pattern.cut, undefined);
+  s.setMeter([4, 4], cs);
+  assert.deepEqual(J(s.entry('a').pattern.steps), ['D', '-', 'D', 'U', 'D', 'U', '-', '-']);
+  assert.deepEqual(J(s.entry('a').pattern.meter), [4, 4]);
+  assert.deepEqual(J(s.entry('b').pattern), start);
+});
+
+test('a length edit drops the snapshot', () => {
+  const s = campfire();
+  let cs = two();
+  cs = relength(cs, s.setMeter([3, 4], cs).lengths); s.reconcile(cs);
+  cs = [cs[0], {...cs[1], durationTicks: 960}];
+  s.reconcile(cs);
+  const r = s.setMeter([4, 4], cs);
+  assert.deepEqual(J(r.lengths), [{id: 'a', beats: 4}, {id: 'b', beats: 1}]);
+  assert.deepEqual(J(s.entry('a').pattern), J(P.preset('campfire')));
+  assert.equal(s.entry('b').pattern.name, 'Custom');
+});
+
+test('new chord in 3/4', () => {
+  const s = campfire();
+  let cs = two();
+  cs = relength(cs, s.setMeter([3, 4], cs).lengths);
+  cs.push(ch('c', 5760, {durationTicks: 2880}));
+  s.reconcile(cs);
+  assert.deepEqual(J(s.entry('c').pattern.meter), [3, 4]);
+  const r = s.setMeter([4, 4], cs);
+  assert.deepEqual(J(r.lengths.map(l => l.beats)), [4, 4, 4]);
+  assert.equal(s.entry('c').pattern.steps.length, 8);
+  assert.deepEqual(J(s.entry('c').pattern.meter), [4, 4]);
+});
+
+test('a fresh chord in 3/4 gets a 3/4 pattern', () => {
+  const s = PS.create({});
+  s.setMeter([3, 4], []);
+  s.reconcile([ch('a', 0, {durationTicks: 2880})]);
+  assert.deepEqual(J(s.entry('a').pattern.meter), [3, 4]);
+  assert.equal(s.entry('a').pattern.steps.length, P.stepCount(s.entry('a').pattern));
+});
+
+test('paste and applyAll in 3/4 copy 3/4 patterns', () => {
+  const s = campfire();
+  s.copy('a');
+  let cs = two();
+  cs = relength(cs, s.setMeter([3, 4], cs).lengths); s.reconcile(cs);
+  s.paste('b');
+  assert.deepEqual(J(s.entry('b').pattern.meter), [3, 4]);
+  assert.equal(s.entry('b').pattern.steps.length, 6);
+  s.applyAll('a');
+  assert.deepEqual(J(s.entry('b').pattern.meter), [3, 4]);
+});
+
+test('toMse/fromMse keeps meter and orig', () => {
+  const s = campfire();
+  let cs = two();
+  cs = relength(cs, s.setMeter([3, 4], cs).lengths); s.reconcile(cs);
+  const ext = J(s.toMse(cs));
+  assert.deepEqual(ext.meter, [3, 4]);
+  const t = PS.create({});
+  t.fromMse(ext, cs);
+  assert.deepEqual(J(t.meter), [3, 4]);
+  const r = t.setMeter([4, 4], cs);
+  assert.deepEqual(J(r.lengths.map(l => l.beats)), [4, 4]);
+  assert.deepEqual(J(t.entry('a').pattern), J(P.preset('campfire')));
+});
+
+test('old file', () => {
+  const s = PS.create({});
+  s.setMeter([3, 4], []);
+  s.fromMse({v: 1, swing: 0, library: [], chords: []}, two());
+  assert.deepEqual(J(s.meter), [4, 4]);
+});
+
+test('setMeter to the same meter changes nothing', () => {
+  let n = 0;
+  const s = PS.create({onChange: () => n++});
+  s.reconcile(two());
+  n = 0;
+  assert.equal(s.setMeter([4, 4], two()).lengths, null);
+  assert.equal(n, 0);
+});
+
+test('adoptMeter takes a meter without converting lengths and drops 4/4 snapshots', () => {
+  const s = PS.create({});
+  const cs = four();
+  s.reconcile(cs);
+  s.setMeter([3, 4], cs);
+  assert.ok(s.entry('a').orig);
+  s.adoptMeter([4, 4]);
+  assert.deepEqual(J(s.meter), [4, 4]);
+  assert.deepEqual(J(s.entry('a').pattern.meter), [4, 4]);
+  assert.equal(s.entry('a').orig, undefined);
+  s.adoptMeter([3, 4]);
+  assert.deepEqual(J(s.entry('b').pattern.meter), [3, 4]);
+  assert.deepEqual(J(s.setMeter([3, 4], cs)), {lengths: null});
 });

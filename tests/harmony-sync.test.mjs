@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import '../site/shared/exchange/session.js';
 import '../site/shell/harmony-sync.js';
+import '../site/shell/meter.js';
 
 const store=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v))}};
 const chord=(start,midi)=>({id:'c'+Math.random(),startTick:start,durationTicks:960,symbol:'C',resolvedMidiNotes:midi});
@@ -231,4 +232,20 @@ test('a fingering-only change publishes a revision',async()=>{
   fingered.chords[0].extensions.harmonia.fingered.frets=[8,7,5,null,null,null];
   assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:3});
   assert.deepEqual(await sync.leave('cube',cube.call),{published:false,revision:3});
+});
+
+test('digest changes when only the meter changes',()=>{
+  const four=mse([60]), three={...structuredClone(four),timeSignatureMap:[{tick:0,numerator:3,denominator:4}]};
+  const {digest}=create();
+  assert.notEqual(digest(four),digest(three));
+  assert.equal(digest(four),digest({...structuredClone(four),timeSignatureMap:[{tick:0,numerator:4,denominator:4}]}));
+});
+
+test('leave publishes a meter-only change as music',async()=>{
+  const sync=create(), doc=mse([60]), cube=editor(doc);
+  await sync.leave('cube',cube.call);
+  cube.set({...structuredClone(doc),timeSignatureMap:[{tick:0,numerator:3,denominator:4}]});
+  await sync.leave('cube',cube.call);
+  assert.equal(sync.head().revision,2);
+  assert.ok(!sync.head().patternOnly);
 });
