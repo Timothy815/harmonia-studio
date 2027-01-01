@@ -100,6 +100,46 @@ try {
   assert.equal(await tabFrame().evaluate(()=>JSON.stringify(window.__HARMONIA_TAB__.editor.fingerings().find(f=>f.fingered.frets?.[3]===0)?.fingered.frets)),
     JSON.stringify([null,3,2,0,1,0]),'the record itself is not re-fingered');
 
+  // lead slides in the workspace
+  await frame().locator('#capoSelect').selectOption('0');
+  await page.waitForTimeout(300);
+  const chord2=()=>tabFrame().evaluate(()=>window.__HARMONIA_TAB__.editor.chords()[1].startTick);
+  const leadStart=()=>tabFrame().evaluate(()=>window.__HARMONIA_TAB__.performanceEvents().filter(e=>e.trackId==='lead_t5').map(e=>e.startTick));
+  const before2=await chord2();
+  await tabFrame().evaluate(start=>{
+    const t=window.__HARMONIA_TAB__, tr=t.makeTrack('lead_t5','Lead','guitar','electric');
+    t.state.tracks.push(tr);
+    // An eighth-note beat 480 ticks (960 PPQ) into chord 2; the track's own grid is in 48 PPQ eighths.
+    const beat=(start+480)/480, m=Math.floor(beat/8);
+    tr.measures[m].beats[beat%8].notes[0]={fret:5,tech:'',ghost:false};
+  },before2);
+  const [lead0]=await leadStart();
+  assert.equal(lead0,before2+480,'the lead note sits inside chord 2');
+  await to('cube');
+  await frame().locator('.arr-chip .chip-dur').first().click();
+  await page.waitForTimeout(500);
+  await to('tab');
+  const delta=(await chord2())-before2;
+  assert.notEqual(delta,0,'chord 1 changed length');
+  assert.deepEqual(await leadStart(),[lead0+delta],'the lead note moved by exactly the delta');
+
+  // meter change slides owned notes
+  const drumIds=await tabFrame().evaluate(()=>{
+    const t=window.__HARMONIA_TAB__;
+    t.state.tracks.push(t.makePercussionTrack('Drums','rock'));
+    return t.ownedEvents().filter(e=>e.kind==='drum').map(e=>e.id);
+  });
+  assert.ok(drumIds.length>0,'the drum track has notes');
+  const offset=(await leadStart())[0]-(await chord2());
+  await page.locator('#patterns .chip[title="Time signature 3/4"]').click();
+  await page.waitForTimeout(1500);
+  const meter=await tabFrame().evaluate(()=>{
+    const t=window.__HARMONIA_TAB__;
+    return {ids:t.ownedEvents().filter(e=>e.kind==='drum').map(e=>e.id),flagged:t.slideFlags.map(f=>f.id)};
+  });
+  assert.equal((await leadStart())[0]-(await chord2()),offset,"the lead note follows chord 2's new start");
+  for (const id of drumIds) assert.ok(meter.ids.includes(id) || meter.flagged.includes(id),'drum note '+id+' is kept or flagged');
+
   assert.deepEqual(errors,[]);
   console.log('tab-browser: ok');
 } finally {

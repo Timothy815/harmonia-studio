@@ -116,6 +116,136 @@
     return (list||[]).filter(e=>e.trackId!==CHORD_TRACK).concat(rows.map((r,i)=>({id:'hc_'+i,trackId:CHORD_TRACK,chordId:r.cid,
       startTick:r.startTick,durationTicks:r.durationTicks,midi:r.midi,velocity:r.velocity,channel:0,role:'harmony',origin:'pattern'})));
   }
+  // Tablature's own tracks slide with the shared chords they were written over (site/shell/tab-slide.js).
+  // Slide flags name each note that no longer fits where it was written: kept, never removed.
+  var slideFlags=[];
+  const slideChords=mse=>(mse?.chords||[]).map(c=>({cid:Harmonia.chordIds.of(c)||c.id,
+    startTick:Math.round(c.startTick||0),durationTicks:Math.round(c.durationTicks||0)}));
+  // The owned tracks as absolute 960-PPQ events, read through Tablature's measure layout under meter ts:
+  // a written beat (all its strings), a drum hit, or an off-grid or unresolved note.
+  function ownedEvents(ts) {
+    const cap=getMeasureCapacityTicks(ts), meta=ensureExchangeMeta(), out=[];
+    const bars=ProjectDurationResolver.getProjectMeasureCount(state.tracks,ts);
+    for (const tr of state.tracks) {
+      if (tr.id===CHORD_TRACK) continue;
+      if (tr.type==='percussion') {
+        for (const e of TimelineResolver.extractPercussionNoteEvents(tr,bars,ts)) out.push({...e,trackId:tr.id,drum:true,kind:'drum'});
+        continue;
+      }
+      (tr.measures||[]).forEach((m,mi)=>{
+        let cursor=0;
+        (m.beats||[]).forEach((beat,bi)=>{
+          const d=beatDurationTicks(beat);
+          if ((beat.notes||[]).some(Boolean)) out.push({id:tr.id+'/m'+mi+'b'+bi,trackId:tr.id,kind:'beat',beat,mi,
+            startTick:(mi*cap+cursor)*MSE_TICK_SCALE,durationTicks:d*MSE_TICK_SCALE});
+          cursor+=d;
+        });
+      });
+    }
+    for (const [kind,list] of [['nonGrid',meta.performanceEvents],['unresolved',meta.unresolvedNotes]])
+      for (const e of list||[]) if (e && e.trackId!==CHORD_TRACK && (kind==='unresolved' || e.nonGrid))
+        out.push({id:e.id,trackId:e.trackId,kind,ref:e,startTick:Math.round(e.startTick||0),durationTicks:Math.round(e.durationTicks||0)});
+    return out;
+  }
+  // Moves the owned tracks from the chords they were written over to the new ones. before is ownedEvents
+  // under fromTs, read before the new progression arrived; the tracks are re-laid under state.timeSig.
+  function slideOwned(before,oldChords,newChords,fromTs) {
+    const toTs=state.timeSig, barTicks=TimelineResolver.measureTicksMse(toTs);
+    const {notes,flags}=Harmonia.tabSlide.apply(oldChords,newChords,before,{barTicks});
+    const meta=ensureExchangeMeta(), out=[];
+    const flag=(reason,e,startTick)=>out.push({reason,trackId:e.trackId,id:e.id,startTick});
+    for (const f of flags) flag(f.reason,{trackId:notes[f.index].trackId,id:notes[f.index].id},f.startTick);
+    const fromCap=getMeasureCapacityTicks(fromTs), toCap=getMeasureCapacityTicks(toTs);
+    const fromBar=fromCap*MSE_TICK_SCALE, toBar=toCap*MSE_TICK_SCALE;
+    const byTrack=new Map();
+    notes.forEach((n,i)=>{
+      const src=n.repeatOf!==undefined ? before[n.repeatOf] : before[i];
+      const e={...n,delta:n.startTick-src.startTick,copy:n.repeatOf!==undefined};
+      if (!byTrack.has(n.trackId)) byTrack.set(n.trackId,[]);
+      byTrack.get(n.trackId).push(e);
+    });
+    // An off-grid or unresolved note keeps its absolute time.
+    for (const e of notes) if (e.kind==='nonGrid' || e.kind==='unresolved') e.ref.startTick=e.startTick;
+    const authById=new Map((meta.performanceEvents||[]).filter(e=>e?.id).map(e=>[e.id,e]));
+    // An exact start is read relative to its measure (the resolver's rule); it moves with its beat.
+    const moveExact=(t,oldMi,delta)=>{ const abs=t+(oldMi-Math.floor(t/fromBar))*fromBar; return abs+delta; };
+    for (const tr of state.tracks) {
+      if (tr.id===CHORD_TRACK) continue;
+      const list=byTrack.get(tr.id)||[];
+      if (tr.type==='percussion') {
+        const drums=list.filter(e=>e.kind==='drum');
+        if (!drums.some(e=>e.delta || e.copy)) continue;
+        let k=0;
+        const hits=drums.map(({delta,copy,drum,kind,repeatOf,...e})=>copy ? {...e,id:before[repeatOf].id+'~r'+(++k)} : e);
+        const keep={}, edited=tr.percussionSourceMode==='edited_events';
+        for (const key of ['color','kit','volume','pan','reverb','compression','humanize','swing','muted','solo']) if (key in tr) keep[key]=tr[key];
+        const rebuilt=ImportTransaction.buildPercussionTrackFromNotes(tr.id,tr.name,hits,toTs,
+          ProjectDurationResolver.getProjectMeasureCount([tr],toTs));
+        for (const key of Object.keys(tr)) delete tr[key];
+        Object.assign(tr,rebuilt,keep);
+        if (edited) tr.percussionSourceMode='edited_events';
+        continue;
+      }
+      const beats=list.filter(e=>e.kind==='beat');
+      if (fromCap===toCap && !beats.some(e=>e.delta)) continue;
+      const strings=tr.strings||6, measures=[], cursor=[];
+      const measure=mi=>{
+        while (measures.length<=mi) {
+          const i=measures.length;
+          measures.push({cues:deepClone(tr.measures?.[i]?.cues||makeEmptyMeasure(0).cues),beats:[]});
+          cursor.push(0);
+        }
+        return measures[mi];
+      };
+      const rests=(m,ticks)=>{ for (const s of decomposeTicksToDurations(ticks)) m.beats.push({...makeEmptyBeat(s.duration,strings),dotted:s.dotted,triplet:s.triplet}); };
+      const fits=ticks=>decomposeTicksToDurations(ticks).reduce((a,s)=>a+s.ticks,0)===ticks;
+      // A note that cannot be written on the grid plays on, off the grid, where it slid to.
+      const offGrid=e=>{
+        e.beat.notes.forEach((n,s)=>{
+          if (!n || n.fret===null || n.fret===undefined || n.fret==='m') return;
+          const midi=PitchResolver.soundingMidi(s,n.fret,tr);
+          if (midi===null) return;
+          const linked=n.eventId ? authById.get(n.eventId) : null;
+          const id=n.eventId || ('ng_'+tr.id+'_'+e.startTick+'_'+s);
+          const start=linked ? moveExact(linked.startTick,e.mi,e.delta) : Number.isFinite(n.exactStartTick) ? moveExact(n.exactStartTick,e.mi,e.delta) : e.startTick;
+          const ev={...(linked?deepClone(linked):{}),id,trackId:tr.id,startTick:Math.max(0,Math.round(start)),
+            durationTicks:Math.max(1,Math.round(linked?.durationTicks||n.exactDurationTicks||e.durationTicks)),midi,
+            velocity:Math.round(linked?.velocity||n.exactVelocity||dynamicToMidiVelocity(e.beat.dyn,{ghost:n.ghost,tech:n.tech})),
+            channel:tr.type==='bass'?1:0,role:tr.type==='bass'?'bass':'melody_harmony',origin:linked?.origin||'tablature',
+            string:s+1,fret:Number(n.fret),articulation:n.tech||(n.ghost?'ghost':''),nonGrid:true};
+          if (linked) Object.assign(linked,ev); else { meta.performanceEvents.push(ev); authById.set(id,ev); }
+        });
+        flag('off-grid',e,e.startTick);
+      };
+      beats.sort((a,b)=>a.startTick-b.startTick).forEach(e=>{
+        const mi=Math.floor(e.startTick/toBar), at=(e.startTick-mi*toBar)/MSE_TICK_SCALE;
+        const m=measure(mi), beat=deepClone(e.beat), gap=at-cursor[mi];
+        if (!Number.isInteger(at) || gap<0 || !fits(gap)) return offGrid(e);
+        let d=beatDurationTicks(beat);
+        // A beat the bar line now cuts is written to the bar line and still sounds its full length.
+        if (at+d>toCap) {
+          const room=decomposeTicksToDurations(toCap-at)[0];
+          if (!room) return offGrid(e);
+          Object.assign(beat,{duration:room.duration,dotted:room.dotted,triplet:room.triplet});
+          beat.notes.forEach(n=>{ if (n && !n.eventId) { n.exactDurationTicks=n.exactDurationTicks||e.durationTicks; n.durationEdited=false; } });
+          d=room.ticks;
+        }
+        beat.notes.forEach(n=>{
+          if (!n) return;
+          if (Number.isFinite(n.exactStartTick)) n.exactStartTick=Math.max(0,moveExact(n.exactStartTick,e.mi,e.delta));
+          const linked=n.eventId ? authById.get(n.eventId) : null;
+          if (linked && !linked.nonGrid) linked.startTick=Math.max(0,moveExact(linked.startTick,e.mi,e.delta));
+        });
+        rests(m,gap);
+        m.beats.push(beat);
+        cursor[mi]=at+d;
+      });
+      measure(Math.max(0,(tr.measures||[]).length-1));
+      measures.forEach((m,i)=>rests(m,toCap-cursor[i]));
+      tr.measures=measures;
+    }
+    slideFlags=out;
+  }
   // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js).
   const hostCids=Harmonia.chordIds.track();
   const editor = {
@@ -166,8 +296,8 @@
         renderPart();
         return;
       }
-      // Tablature's own tracks and their exact notes survive a new progression.
-      const meta=ensureExchangeMeta();
+      // Tablature's own tracks and their exact notes survive a new progression, read before it arrives.
+      const meta=ensureExchangeMeta(), fromTs=state.timeSig, before=ownedEvents(fromTs), oldChords=slideChords(hostProgression);
       const owned=state.tracks.filter(t=>t.id!==CHORD_TRACK);
       const ownEvents=(meta.performanceEvents||[]).filter(e=>e.trackId!==CHORD_TRACK);
       const ownUnresolved=(meta.unresolvedNotes||[]).filter(e=>e.trackId!==CHORD_TRACK);
@@ -184,12 +314,35 @@
       state.tracks=[imported,...owned];
       meta.performanceEvents=(meta.performanceEvents||[]).filter(e=>e.trackId===CHORD_TRACK).concat(ownEvents);
       meta.unresolvedNotes=(meta.unresolvedNotes||[]).filter(e=>e.trackId===CHORD_TRACK).concat(ownUnresolved);
+      // They slide with the chords they were written over, into the new progression's meter.
+      slideOwned(before,oldChords,slideChords(doc),fromTs);
       renderPart();
       syncControlsFromState();
     },
     setPatterns() { if (hostProgression) renderPart(); },
-    // Meter lengths and the time signature follow in the meter task; the part is re-rendered here.
-    setMeter() { if (hostProgression) renderPart(); },
+    // The drawer's meter: each chord takes its new length, the chords re-lay end to end, and the
+    // owned tracks slide with them. Tablature's own time signature follows in the meter task.
+    setMeter(meter,lengths) {
+      if (!hostProgression) return;
+      if (lengths) {
+        const before=ownedEvents(state.timeSig), oldChords=slideChords(hostProgression);
+        const beats=new Map(lengths.map(l=>[l.id,l.beats]));
+        let cursor=0;
+        for (const c of sharedChords()) {
+          const shift=cursor-(c.startTick||0);
+          if (beats.has(c.id)) c.durationTicks=beats.get(c.id)*960;
+          for (const n of hostProgression.noteEvents||[]) if (n.chordId===c.id) n.startTick+=shift;
+          c.startTick=cursor;
+          cursor+=c.durationTicks||0;
+        }
+        const ts={numerator:meter[0],denominator:meter[1]};
+        hostProgression.metadata={...hostProgression.metadata,timeSignature:ts};
+        hostProgression.timeSignatureMap=[{tick:0,...ts}];
+        if (hostProgression.metadata.timeSignatureMap) hostProgression.metadata.timeSignatureMap=[{tick:0,...ts}];
+        slideOwned(before,oldChords,slideChords(hostProgression),state.timeSig);
+      }
+      renderPart();
+    },
     audition() {},
     // Transport position is wired with the shared click in a later task.
     position:()=>({playing:false, tick:0, bpm:Number(state.bpm)||120}),
@@ -207,4 +360,6 @@
     capoSelect.querySelector('option[value="7"]')?.before(Object.assign(document.createElement('option'),{value:'6',textContent:'Capo 6'}));
   document.addEventListener('change',e=>{ if (e.target?.id==='capoSelect' && hostProgression) drawPart(); });
   // Test and diagnostics handle. hostAudio is declared by the bridge, after this hook.
-  window.__HARMONIA_TAB__={editor,chordTrack,hostedRows,get chordPart(){return chordPart},get hostAudio(){return hostAudio},get playback(){return playback},get flags(){return hostFlags}};
+  window.__HARMONIA_TAB__={editor,chordTrack,hostedRows,get chordPart(){return chordPart},get hostAudio(){return hostAudio},get playback(){return playback},get flags(){return hostFlags},
+    get slideFlags(){return slideFlags},get state(){return state},ownedEvents:()=>ownedEvents(state.timeSig),
+    performanceEvents:()=>TimelineResolver.resolveProjectPerformanceEvents({scope:'entire'}).noteEvents,makeTrack,makePercussionTrack};
