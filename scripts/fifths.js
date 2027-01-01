@@ -67,6 +67,33 @@
   const hostPlacements=()=>CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements
     .filter(cp=>SECTION_KEYS.includes(cp.secKey) && slotMidis(cp.slot,hostCapo()).length);
   const slotMidis=(slot,capo)=>[...new Set(PerformanceEventResolver.resolveSlotSoundingMidis(slot,capo))].sort((a,b)=>a-b);
+  // The shared progression carries the sounding chord. A slot written under the capo (not capoBakedIn)
+  // sounds capo semitones above its shape, so its root, spelling, pitch classes and inversion move up by
+  // the capo, as its resolvedMidiNotes already do. Circle of Fifths keeps showing the shape names locally.
+  const spellPc=pc=>ModalTheoryEngine.spellNoteInScale(mod12(pc),state.tonicPc,state.modeKey);
+  const soundingShift=slot=>slot.capoBakedIn ? 0 : hostCapo();
+  function soundingSymbol(slot,by) {
+    const name=slot.customSymbol || slot.detectedName;
+    if (!name) return getSlotDisplayName({...slot,rootPc:mod12(slot.rootPc+by),midis:slotMidis(slot,hostCapo()),customSymbol:null,detectedName:null});
+    // A typed or detected name moves its root and bass letters and keeps its suffix.
+    const m=/^([A-Ga-g][#\u266fb\u266d]{0,2})([^/]*?)(?:\/\s*([A-Ga-g][#\u266fb\u266d]{0,2}))?\s*$/.exec(String(name).trim());
+    const pc=n=>ChordIdentityResolver.parseSymbol(n)?.rootPc;
+    if (!m || pc(m[1])===undefined) return name;
+    return spellPc(pc(m[1])+by)+m[2]+(m[3] && pc(m[3])!==undefined ? '/'+spellPc(pc(m[3])+by) : '');
+  }
+  function hostSounding(mse) {
+    if (!hostCapo()) return mse;
+    const byTick=new Map(hostPlacements().map(cp=>[cp.startTick,cp.slot]));
+    for (const ch of mse.chords||[]) {
+      const slot=byTick.get(ch.startTick), by=slot ? soundingShift(slot) : 0;
+      if (!by) continue;
+      Object.assign(ch,{symbol:soundingSymbol(slot,by),rootPitchClass:mod12(slot.rootPc+by),
+        inversion:ChordIdentityResolver.computeInversionFromMidis(mod12(slot.rootPc+by),slot.quality,ch.resolvedMidiNotes||[])});
+      // Stored pitch classes follow the written notes; computed ones already sound.
+      if (Array.isArray(slot.pitchClasses) && slot.pitchClasses.length) ch.pitchClasses=slot.pitchClasses.map(p=>mod12(p+by));
+    }
+    return mse;
+  }
   // A chord's drawer pattern, or null when it plays natively: no pattern yet, or as played.
   function hostedPattern(slot) {
     if (!hostPatterns?.enabled || !slot || slot.literalPitchLocked || slot.performanceSource==='imported_exact') return null;
@@ -143,7 +170,7 @@
       const project=CircleOfFifthsFileExchange.serializeNativeProject();
       return hostSections ? {...project,hostShared:{sections:hostSections,extras:hostExtras}} : project;
     },
-    performance:()=>hostWriteBack(CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'editable_progression'})),
+    performance:()=>hostWriteBack(hostSounding(CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'editable_progression'}))),
     load(text) {
       const doc=JSON.parse(text);
       if (doc?.type==='cof_studio_project') {
@@ -166,9 +193,10 @@
     // stripped to two strings is still that chord. Its bass is the lowest sounding note, as the sync sets it.
     // The record is capo-free: midis sound as given and frets are absolute, as if played without a capo.
     fingerings:()=>hostPlacements().filter(({slot})=>slot.customVoicing && !slot.literalPitchLocked && slot.performanceSource!=='imported_exact').map(({slot,startTick})=>{
-      const intervals=CHORD_QUALITIES[slot.quality]?.intervals;
-      const pcs=intervals ? intervals.map(iv=>slot.rootPc+iv) : (slot.pitchClasses||[slot.rootPc]);
-      const midis=slotMidis(slot,hostCapo()), shift=slot.capoBakedIn ? 0 : hostCapo();
+      // The key is in the sounding frame, as the shared chord is.
+      const intervals=CHORD_QUALITIES[slot.quality]?.intervals, shift=soundingShift(slot);
+      const pcs=(intervals ? intervals.map(iv=>slot.rootPc+iv) : (slot.pitchClasses||[slot.rootPc])).map(p=>p+shift);
+      const midis=slotMidis(slot,hostCapo());
       const frets=Array.isArray(slot.frets) && slot.frets.some(f=>f!==null) ? slot.frets.map(f=>f===null || f===undefined ? null : f+shift) : null;
       return {startTick,fingered:{v:1,midis,frets,key:Harmonia.fingering.chordKey(pcs,midis[0])}};
     }),
@@ -186,9 +214,11 @@
         const written=mapped.frets.every(x=>x===null || x>=capo);
         const shift=written ? capo : 0;
         Object.assign(slot,{customVoicing:true,midis:f.midis.map(m=>m-shift),frets:mapped.frets.map(x=>x===null ? null : x-shift)});
-        // Keep the shared spelling, as hostVoice does; the chord has not changed.
-        syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:true});
+        // The shared root and spelling sound. A written chord goes back to its shape root and name, which
+        // the export moves up by the capo again; a baked chord keeps the shared spelling, as hostVoice does.
+        syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:!written});
         Object.assign(slot,{capoBakedIn:!written,unplayableNotes:mapped.unplayable.map(m=>m-shift)});
+        if (written) Object.assign(slot,{rootPc:mod12(slot.rootPc-capo),detectedName:null});
       }
       renderAll();
     },

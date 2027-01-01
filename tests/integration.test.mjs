@@ -707,3 +707,61 @@ test('receiving a fingering then re-importing the head changes nothing',async()=
   x.call('importHarmony',{text:JSON.stringify(Harmonia.harmonySync.progression(x.call('export')))});
   assert.equal(music(x),head);
 });
+
+test('under a capo the shared progression carries the sounding chord',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const capo=(x,n)=>{const s=x.w.document.getElementById('capoSelect');s.value=String(n);s.dispatchEvent(new x.w.Event('change'));};
+  capo(h,2);
+  const shared=x=>Harmonia.harmonySync.progression(x.call('export'));
+  const music=x=>{
+    const doc=shared(x);
+    return JSON.stringify([doc.sections.map(q=>[q.name,q.startTick,q.durationTicks]),
+      doc.chords.map(c=>[c.startTick,c.durationTicks,c.symbol,c.rootPitchClass,c.bassPitchClass,c.pitchClasses,c.resolvedMidiNotes,c.extensions?.harmonia?.fingered??null]),doc.noteEvents]);
+  };
+  const names=x=>x.call('chords').map(c=>c.symbol);
+  // C, G, Am and F shapes at capo 2 sound D, A, Bm and G; Circle of Fifths still names the shapes.
+  assert.deepEqual(names(h),['C','G','Am','F']);
+  const doc=shared(h);
+  assert.deepEqual(doc.chords.map(c=>[c.symbol,c.rootPitchClass,c.bassPitchClass]),[['D',2,2],['A',9,9],['Bm',11,11],['G',7,7]]);
+  assert.deepEqual(doc.chords.map(c=>c.pitchClasses.slice().sort((a,b)=>a-b)),[[2,6,9],[1,4,9],[2,6,11],[2,7,11]]);
+  const text=JSON.stringify(doc), midis=h.call('chords').map(c=>c.midi);
+  // Tonnetz and Cube Dance name and play the chord that sounds.
+  for (const app of ['tonnetz','cube']) {
+    const x=await open(app);
+    x.call('activate');
+    x.call('importHarmony',{text});
+    assert.deepEqual(x.call('chords').map(c=>[c.symbol,c.midi]),[['D',midis[0]],['A',midis[1]],['Bm',midis[2]],['G',midis[3]]],app);
+  }
+  // An unfingered head received here, then re-imported, changes nothing.
+  const plain=await open('fifths');
+  plain.call('activate');
+  plain.call('importHarmony',{text});
+  assert.equal(music(plain),music(h));
+  plain.call('importHarmony',{text:JSON.stringify(shared(plain))});
+  assert.equal(music(plain),music(h));
+  // A fingered chord's key is in the sounding frame too.
+  const before=JSON.parse(JSON.stringify(h.w.eval('CanonicalTimelineResolver').resolveProjectTimeline(h.w.eval('state'),'all').chordPlacements[0].slot));
+  const fret=async(s,f)=>{
+    h.w.document.querySelector(`#fretboardSvg .fret-hit[data-s="${s}"][data-f="${f}"]`).dispatchEvent(new h.w.MouseEvent('click',{bubbles:true}));
+    await new Promise(r=>setTimeout(r,0));
+  };
+  const low=before.frets.findIndex(f=>f!==null);
+  await fret(low,before.frets[low]);
+  await fret(5,before.frets[5]===8?7:8);
+  const first=shared(h).chords[0], record=first.extensions.harmonia.fingered;
+  assert.equal(record.key,h.w.Harmonia.fingering.chordKey([2,6,9],record.midis[0]));
+  assert.equal(first.rootPitchClass,2);
+  assert.match(first.symbol,/^D(\/|$)/);
+  assert.match(names(h)[0],/^C(\/|$)/);
+  // Received at the same capo it is written again and named by its shape; re-importing changes nothing.
+  const fingered=JSON.stringify(shared(h)), head=music(h);
+  const x=await open('fifths');
+  x.call('activate');
+  x.call('importHarmony',{text:fingered});
+  assert.equal(names(x)[0],names(h)[0]);
+  assert.equal(music(x),head);
+  x.call('importHarmony',{text:JSON.stringify(shared(x))});
+  assert.equal(music(x),head);
+  assert.equal(shared(x).chords[0].extensions.harmonia.fingered.key,record.key);
+});
