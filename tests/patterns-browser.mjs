@@ -392,6 +392,16 @@ try {
   await page.waitForTimeout(500);
   assert.equal((await stepsNow()).length,8,'4/4 restores eight steps');
   assert.equal(await chipName(),'Campfire Strum');
+  // The Circle of Fifths sheet preview draws a 3/4 meter.
+  await page.locator('#patterns .chip[title="Time signature 3/4"]').click();
+  await go('fifths');
+  await frame().locator('#scoreExportBtn').click();
+  const sheet=frame().locator('#scoreSheetSvgContainer svg');
+  await sheet.waitFor();
+  assert.match(await sheet.evaluate(s=>s.outerHTML),/3\/4/,'the sheet preview is in 3/4');
+  await frame().locator('#closeScoreExportBtn').click();
+  await page.locator('#patterns .chip[title="Time signature 4/4"]').click();
+  await page.waitForTimeout(500);
   // Count follows each editor's transport: the highlighted beat moves while it plays. Tonnetz gives up its own click button.
   const counted=async(play,stop)=>{
     await frame().locator(play).dispatchEvent('click');

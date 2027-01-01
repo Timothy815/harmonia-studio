@@ -148,6 +148,22 @@ export function runtime(app) {
         }`,`        hostXmlMeasure(out, m, events, includeTab, emitHarmonyForSlot, hostTieVoices);`);
     // The drawer replaces the native rhythm presets: they are never written while hosted, so they round-trip unchanged.
     insert('      const applyRhythmById = (id) => {','        if (hostPatterns.enabled) return;');
+    // The sheet and tab previews draw the exported timing (scripts/fifths.js hostPreviewEvents): triplets and the meter.
+    replace(`          const events = buildMeasureEvents(m, rhythmMode);
+          const mTicks = Math.max(1, events.reduce((s, e) => s + e.ticks, 0));
+          events.forEach(ev => {
+            const x = x0 + 16 + (ev.startTick / mTicks) * (barW - 24);`,
+      `          const events = hostPreviewEvents(m, buildMeasureEvents(m, rhythmMode));
+          const mTicks = CanonicalTimelineResolver.measureTicks(state.timeSignature);
+          events.forEach(ev => {
+            const x = x0 + 16 + (ev.startTick / mTicks) * (barW - 24);
+            if (ev.triplet && ev.kind === 'note' && !ev.tieStop)
+              svg += \`<text class="tuplet" x="\${x}" y="\${yStaffTop + 50}" text-anchor="middle" font-size="7.5" font-style="italic" fill="#475569">3</text>\`;`);
+    replace('· ${state.bpm} BPM · 4/4${state.capo > 0 ?','· ${state.bpm} BPM · ${state.timeSignature?.numerator || 4}/${state.timeSignature?.denominator || 4}${state.capo > 0 ?');
+    replace('          svg += `<text x="42" y="${yStaffTop + 15}" font-size="12" font-weight="800" fill="#0f172a">4</text>`;\n          svg += `<text x="42" y="${yStaffTop + 29}" font-size="12" font-weight="800" fill="#0f172a">4</text>`;',
+      '          svg += `<text x="42" y="${yStaffTop + 15}" font-size="12" font-weight="800" fill="#0f172a">${state.timeSignature?.numerator || 4}</text>`;\n          svg += `<text x="42" y="${yStaffTop + 29}" font-size="12" font-weight="800" fill="#0f172a">${state.timeSignature?.denominator || 4}</text>`;');
+    replace('          const events = buildMeasureEvents(m, rhythmMode);\n          const cname = getSlotDisplayName(m.slot);',
+      '          const events = hostPreviewEvents(m, buildMeasureEvents(m, rhythmMode));\n          const cname = getSlotDisplayName(m.slot);');
     replace('          const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n          slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n',
       '          if (!hostPatterns.enabled) {\n            const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n            slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n          }\n');
   } else if (app==='cube') {

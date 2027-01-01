@@ -254,6 +254,43 @@
         mute:false,rec:hostNoteRec(e.midi),tonicPc,modeKey};
     });
   }
+  // The sheet and tab previews' events for measure m, at PPQ 960 from the barline and inside the meter.
+  // Native events scale from 16ths; patterned chords use the notes hostXmlMeasure writes, so triplets stay triplets.
+  // A strum's spread (at most 80 ticks) draws as one chord.
+  const HOST_STRUM_MERGE=120;
+  function hostPreviewEvents(m,events) {
+    const measureTicks=CanonicalTimelineResolver.measureTicks(state.timeSignature), out=[], hosted=new Set();
+    for (const ev of events) {
+      if (ev.hostSeg) { hosted.add(ev.hostSeg); continue; }
+      const startTick=ev.startTick*240, full=ev.ticks*240;
+      if (startTick>=measureTicks) continue;
+      const ticks=Math.min(full,measureTicks-startTick), d=ticks<full?hostXmlDurations(ticks)[0]:null;
+      out.push({...ev,startTick,ticks,...(d?{xmlType:d.type,dotted:d.dots>0}:{})});
+    }
+    hosted.forEach(seg=>{
+      const from=seg.startTick16*240, to=Math.min(measureTicks,from+seg.durTicks16*240), groups=[];
+      for (const n of hostSegNotes(seg).sort((a,b)=>a.start-b.start)) {
+        const g=groups[groups.length-1];
+        if (g && n.start-g.start<HOST_STRUM_MERGE) { g.items.push(n); g.end=Math.max(g.end,n.start+n.dur); }
+        else groups.push({start:n.start,end:n.start+n.dur,items:[n]});
+      }
+      const push=(start,len,g)=>hostXmlDurations(len).forEach((d,i)=>{
+        out.push({startTick:start,ticks:d.ticks,xmlType:d.type,dotted:d.dots>0,triplet:d.triplet,kind:g?'note':'rest',
+          tieStop:Boolean(g)&&(i>0||g.items.every(n=>n.tieStop)),
+          notes:g?[...new Map(g.items.map(n=>[n.midi,{...n.rec,midi:n.midi}])).values()].sort((a,b)=>a.midi-b.midi):[]});
+        start+=d.ticks;
+      });
+      let cursor=from;
+      groups.forEach((g,i)=>{
+        const end=Math.min(to,g.end,groups[i+1]?groups[i+1].start:Infinity);
+        if (g.start>cursor) push(cursor,g.start-cursor,null);
+        if (end>g.start) push(g.start,end-g.start,g);
+        cursor=Math.max(cursor,end);
+      });
+      if (cursor<to) push(cursor,to-cursor,null);
+    });
+    return out.sort((a,b)=>a.startTick-b.startTick);
+  }
   // Writes both staves of measure m into out; events are the native 16th-grid events of the measure.
   function hostXmlMeasure(out,m,events,includeTab,emitHarmony,tieVoices) {
     const notes=[], harmonies=[], hosted=new Set();

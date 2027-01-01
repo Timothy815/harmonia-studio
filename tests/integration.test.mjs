@@ -1457,3 +1457,39 @@ test('IT-M6 fifths patterned playback in 3/4 keeps each chord inside its bar',as
   });
   assert.deepEqual(h.errors,[]);
 });
+// The sheet and tab previews draw each measure from these events (PPQ 960 from the barline).
+const previewOf=(h,m)=>[...h.w.hostPreviewEvents(m,h.w.buildMeasureEvents(m,'sustain'))];
+test('IT-M7 fifths previews place a triplet pattern where the MusicXML does',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const P=h.w.Harmonia.patterns, [c]=h.call('chords');
+  const triplets={...P.resize(P.preset('campfire'),{subdiv:'3'}),steps:Array(12).fill('H'),accents:Array(12).fill(1)};
+  h.call('setPatterns',{byChord:{[c.id]:triplets},swing:0});
+  const xmlOnsets=[...new Set(within(c,await fifthsXml(h)).map(n=>n.start-c.startTick))];
+  assert.deepEqual(xmlOnsets,Array.from({length:12},(_,i)=>i*320),'MusicXML writes eighth triplets');
+  const m=h.w.collectExportMeasures('active')[0], evs=previewOf(h,m);
+  assert.deepEqual(evs.filter(e=>e.kind==='note' && !e.tieStop).map(e=>e.startTick),xmlOnsets,'the preview strikes at the exported onsets');
+  assert.ok(evs.filter(e=>e.kind==='note').every(e=>e.triplet && e.xmlType==='eighth'),'each strike is an eighth triplet');
+  assert.match(h.w.renderScoreSheetSvg('active','sustain'),/class="tuplet"[^>]*>3<\/text>/,'the sheet marks the triplets');
+  assert.deepEqual(h.errors,[]);
+});
+test('IT-M8 fifths previews draw 3/4 measures with three beats',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  h.call('setMeter',{meter:[3,4],lengths:null});
+  const chords=h.call('chords');
+  h.call('setPatterns',{byChord:{[chords[0].id]:h.w.Harmonia.patterns.preset('w-waltz')},swing:0});
+  const measures=h.w.collectExportMeasures('active');
+  assert.equal(measures.length,chords.length);
+  measures.forEach((m,i)=>{
+    const evs=previewOf(h,m);
+    assert.equal(evs.reduce((s,e)=>s+e.ticks,0),2880,'measure '+i+' holds three beats');
+    assert.ok(evs.every(e=>e.startTick+e.ticks<=2880),'measure '+i+' stays inside its bar');
+  });
+  assert.deepEqual(previewOf(h,measures[0]).filter(e=>e.kind==='note').map(e=>e.startTick),[0,960,1920],'the waltz strikes each beat');
+  const svg=h.w.renderScoreSheetSvg('active','sustain');
+  assert.match(svg,/· 3\/4/,'the sheet header says 3/4');
+  assert.doesNotMatch(svg,/· 4\/4/);
+  assert.ok(h.w.generateAsciiTab('active','sustain').length>0);
+  assert.deepEqual(h.errors,[]);
+});
