@@ -316,3 +316,18 @@ test('setMeter to the same meter changes nothing', () => {
   assert.equal(s.setMeter([4, 4], two()).lengths, null);
   assert.equal(n, 0);
 });
+
+test('adoptMeter takes a meter without converting lengths and drops 4/4 snapshots', () => {
+  const s = PS.create({});
+  const cs = four();
+  s.reconcile(cs);
+  s.setMeter([3, 4], cs);
+  assert.ok(s.entry('a').orig);
+  s.adoptMeter([4, 4]);
+  assert.deepEqual(J(s.meter), [4, 4]);
+  assert.deepEqual(J(s.entry('a').pattern.meter), [4, 4]);
+  assert.equal(s.entry('a').orig, undefined);
+  s.adoptMeter([3, 4]);
+  assert.deepEqual(J(s.entry('b').pattern.meter), [3, 4]);
+  assert.deepEqual(J(s.setMeter([3, 4], cs)), {lengths: null});
+});

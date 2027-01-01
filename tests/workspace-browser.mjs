@@ -52,6 +52,68 @@ async function transportsClear(browser) {
     console.log('open drawer leaves every transport row clickable: '+seen.join(', '));
   } finally {await page.close()}
 }
+// The piece's meter follows every switch, a reload and a file open; the exchange's own meter wins.
+async function meterTravels(browser) {
+  const {writeFileSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(25000);
+  const chip=m=>page.locator('#patterns .chip[title="Time signature '+m+'"]');
+  const go=async id=>{
+    await page.click('#'+id);
+    await page.waitForSelector('#workspace:not(.busy) #'+id+'[aria-pressed=true]',{state:'attached'});
+    await page.locator('#patterns .pbody').waitFor();
+  };
+  // The meter in the digest of what the editor rendered from the head it loaded.
+  const loaded=id=>page.evaluate(id=>{const d=Harmonia.sync.head()?.loaded?.[id]; return d?(JSON.parse(d)[4]||[4,4]):null},id);
+  const store=()=>page.evaluate(()=>Harmonia.patternStore.meter);
+  try {
+    await page.addInitScript(()=>{try{if(!sessionStorage.getItem('meterTravels')){sessionStorage.clear();sessionStorage.setItem('meterTravels','1')}}catch{}});
+    await page.goto('http://127.0.0.1:8732/?workspace');
+    await page.locator('#patterns .pstep').first().waitFor();
+    await go('cube');
+    await chip('3/4').click();
+    await page.waitForTimeout(500);
+    for(const id of ['tonnetz','fifths']) {
+      await go(id);
+      assert.deepEqual(await loaded(id),[3,4],id+' renders the piece in 3/4');
+      assert.equal(await chip('3/4').getAttribute('aria-pressed'),'true',id+' drawer shows 3/4');
+    }
+    await page.reload();
+    await page.locator('#patterns .pbody').waitFor();
+    await page.waitForTimeout(1000);
+    assert.deepEqual(await store(),[3,4],'3/4 survives a reload');
+    assert.equal(await chip('3/4').getAttribute('aria-pressed'),'true','the drawer shows 3/4 after a reload');
+    await go('fifths');
+    // Files whose exchange meter disagrees with their pattern data: the exchange's meter wins.
+    const open=async(meter,name)=>{
+      const mse=await page.evaluate(m=>{
+        const mse=structuredClone(Harmonia.sync.head().mse);
+        mse.timeSignatureMap=[{tick:0,numerator:m[0],denominator:m[1]}];
+        if(mse.metadata) delete mse.metadata.timeSignature;
+        return mse;
+      },meter);
+      const path=tmpdir()+'/'+name+'.harmony.json';
+      writeFileSync(path,JSON.stringify({format:'harmonia-harmony/1',head:{mse},history:[]}));
+      await page.click('#fileMenu');
+      await page.evaluate(()=>{document.getElementById('harmonyFiles').open=true});
+      await page.setInputFiles('#harmonyFile',path);
+      await page.waitForTimeout(2500);
+      await page.waitForSelector('#workspace:not(.busy)',{state:'attached'});
+    };
+    await open([4,4],'meter-four');
+    assert.deepEqual(await store(),[4,4],'a 4/4 file sets the piece to 4/4');
+    assert.equal(await chip('4/4').getAttribute('aria-pressed'),'true','the drawer shows 4/4 after the file opens');
+    assert.deepEqual(await loaded('fifths'),[4,4],'Circle of Fifths renders the 4/4 file in 4/4');
+    await open([3,4],'meter-three');
+    assert.deepEqual(await store(),[3,4],'a 3/4 file sets the piece back to 3/4');
+    assert.deepEqual(await loaded('fifths'),[3,4],'Circle of Fifths renders the 3/4 file in 3/4');
+    assert.deepEqual(errors,[]);
+    console.log('the meter follows switches, a reload and file opens');
+  } finally {await page.close()}
+}
 // Circle of Fifths carries its own Reverb slider among its transport controls.
 async function reverbSlider(browser) {
   const page=await browser.newPage({viewport:{width:1280,height:850}});
@@ -211,4 +273,5 @@ try {
   await threeEditors(browser);
   await transportsClear(browser);
   await reverbSlider(browser);
+  await meterTravels(browser);
 } finally {await browser.close()}

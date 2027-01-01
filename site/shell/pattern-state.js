@@ -56,6 +56,14 @@
         changed();
         return {lengths};
       },
+      // Content that arrives already in a meter: patterns conform, lengths stay, and no 4/4 snapshot survives.
+      adoptMeter(m) {
+        const to = [m[0], m[1]];
+        if (H.meter.same(meter, to)) return;
+        meter = to;
+        entries.forEach(e => { delete e.orig; e.pattern = conform(e.pattern, to); });
+        changed();
+      },
       lengthEdited(id) { const e = entries.get(id); if (e) delete e.orig; },
       setPattern(id, pattern, o) {
         const e = entries.get(id);

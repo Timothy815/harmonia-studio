@@ -10,7 +10,9 @@
     const chords=sorted((mse?.chords||[]).map(c=>[c.startTick,(c.resolvedMidiNotes||[])[0]??-1,c.durationTicks,c.symbol,(c.resolvedMidiNotes||[]).join(),...fingered(c)]));
     const notes=sorted((mse?.noteEvents||[]).map(n=>[n.startTick,n.midi,n.durationTicks,n.velocity,n.trackId,n.channel]));
     const patterns=JSON.stringify(mse?.extensions?.harmonia?.patterns??null);
-    return JSON.stringify([sections,chords,notes,patterns]);
+    // The meter joins only when it is not 4/4, so 4/4 progressions keep their digests.
+    const m=globalThis.Harmonia?.meter?.fromExchange(mse)||[4,4];
+    return JSON.stringify([sections,chords,notes,patterns,...(m[0]===4&&m[1]===4?[]:[m])]);
   }
   // Notes rendered from chords belong to one editor's groove and instrument; each editor renders its own.
   function progression(mse) {
@@ -43,7 +45,7 @@
         if(current) { current.natives[app]={revision:current.revision,snapshot}; save(); seenBy[app]=current.revision; }
         return {published:false,revision:current?.revision||0};
       }
-      const music=d=>JSON.stringify(JSON.parse(d).slice(0,3));
+      const music=d=>{const a=JSON.parse(d);a.splice(3,1);return JSON.stringify(a)};
       const patternOnly=!!current && music(current.digest)===music(value);
       const replace=patternOnly && current.origin===app && !!current.patternOnly;
       // A replaced head keeps the other editors' native snapshots; its music is unchanged.

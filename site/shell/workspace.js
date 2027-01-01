@@ -55,7 +55,19 @@
     await push(channel,true);
     return list;
   }
-  const restorer=channel=>head=>rekey(channel,head.mse?.extensions?.harmonia?.patterns);
+  // The meter of the content being loaded wins; it is already in that meter, so no lengths are sent.
+  const restorer=channel=>async head=>{
+    const meter=Harmonia.meter.fromExchange(head.mse);
+    const list=await rekey(channel,head.mse?.extensions?.harmonia?.patterns);
+    if(!Harmonia.meter.same(patternStore.meter,meter)) {
+      quiet=true;
+      try {patternStore.adoptMeter(meter)} finally {quiet=false}
+      await push(channel,true);
+    }
+    await channel.call('setMeter',{meter,lengths:null});
+    strip.refresh(list);
+    return list;
+  };
   async function flush() {
     if(busy) {flushTimer=setTimeout(flush,200);return}
     const channel=active;
