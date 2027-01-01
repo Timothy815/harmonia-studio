@@ -100,8 +100,9 @@
   // already moved the root, bass and pitch classes by delta in the slot's old frame.
   function hostTransposeFingered(slot,delta) {
     const capo=hostCapo(), from=soundingShift(slot);
-    // A chord with notes off the fretboard moves by its notes, so none are lost.
-    const fretted=Array.isArray(slot.frets) && slot.frets.some(f=>f!==null && f!==undefined) && !(slot.unplayableNotes||[]).length;
+    // A chord fingered only by its notes, or with notes off the fretboard, moves by its notes, so none are lost.
+    const keyboard=hostKeyboardOnly(slot);
+    const fretted=!keyboard && Array.isArray(slot.frets) && slot.frets.some(f=>f!==null && f!==undefined) && !(slot.unplayableNotes||[]).length;
     const midis=slot.midis.map(m=>Math.round(m)+from);
     const moved=Harmonia.fingering.transpose({v:1,midis,frets:fretted ? slot.frets.map(f=>f===null || f===undefined ? null : f+from) : null,
       key:Harmonia.fingering.chordKey(midis,midis[0])},delta);
@@ -109,10 +110,18 @@
     const written=mapped.frets.every(f=>f===null || f>=capo), to=written ? capo : 0, frame=from-to;
     Object.assign(slot,{midis:moved.midis.map(m=>m-to),frets:mapped.frets.map(f=>f===null ? null : f-to),
       unplayableNotes:mapped.unplayable.map(m=>m-to),capoBakedIn:!written});
+    hostMarkKeyboard(slot,keyboard);
     if (!frame) return;
     slot.rootPc=mod12(slot.rootPc+frame);
     if (slot.bassPc!==null && slot.bassPc!==undefined) slot.bassPc=mod12(slot.bassPc+frame);
     if (Array.isArray(slot.pitchClasses) && slot.pitchClasses.length) slot.pitchClasses=slot.pitchClasses.map(p=>mod12(p+frame));
+  }
+  // A record fingered only by its notes (frets null) gets frets from the fretboard mapper, which the
+  // slot remembers: while its frets are still those, it is keyboard-only, moves by semitones and exports
+  // frets null. Fingering it on the fretboard changes the frets and makes it a shape. Undo keeps the mark.
+  const hostKeyboardOnly=slot=>typeof slot.hostKeyboardFrets==='string' && slot.hostKeyboardFrets===JSON.stringify(slot.frets);
+  function hostMarkKeyboard(slot,keyboard) {
+    if (keyboard) slot.hostKeyboardFrets=JSON.stringify(slot.frets); else delete slot.hostKeyboardFrets;
   }
   // A chord's drawer pattern, or null when it plays natively: no pattern yet, or as played.
   function hostedPattern(slot) {
@@ -217,7 +226,7 @@
       const intervals=CHORD_QUALITIES[slot.quality]?.intervals, shift=soundingShift(slot);
       const pcs=(intervals ? intervals.map(iv=>slot.rootPc+iv) : (slot.pitchClasses||[slot.rootPc])).map(p=>p+shift);
       const midis=slotMidis(slot,hostCapo());
-      const frets=Array.isArray(slot.frets) && slot.frets.some(f=>f!==null) ? slot.frets.map(f=>f===null || f===undefined ? null : f+shift) : null;
+      const frets=!hostKeyboardOnly(slot) && Array.isArray(slot.frets) && slot.frets.some(f=>f!==null) ? slot.frets.map(f=>f===null || f===undefined ? null : f+shift) : null;
       return {startTick,fingered:{v:1,midis,frets,key:Harmonia.fingering.chordKey(pcs,midis[0])}};
     }),
     // Every path (fretboard, tab, MIDI, playback and chords) must sound the record's midis exactly.
@@ -238,6 +247,7 @@
         // the export moves up by the capo again; a baked chord keeps the shared spelling, as hostVoice does.
         syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:!written});
         Object.assign(slot,{capoBakedIn:!written,unplayableNotes:mapped.unplayable.map(m=>m-shift)});
+        hostMarkKeyboard(slot,!f.frets);
         if (written) Object.assign(slot,{rootPc:mod12(slot.rootPc-capo),detectedName:null});
       }
       renderAll();

@@ -604,8 +604,8 @@ test('fifths exports and receives a fingering',async()=>{
   const k=slot(third);
   assert.deepEqual([k.customVoicing,k.midis],[true,mine.midis]);
   assert.equal(k.frets.length,6);
-  // Circle of Fifths keeps frets for every fingering it holds, so the mapped frets go back out.
-  assert.deepEqual(third.call('export').chords.slice().sort((a,b)=>a.startTick-b.startTick)[0].extensions.harmonia.fingered.frets,k.frets);
+  // It stays keyboard-only: the mapped frets are for the fretboard, and the record goes back out without frets.
+  assert.equal(third.call('export').chords.slice().sort((a,b)=>a.startTick-b.startTick)[0].extensions.harmonia.fingered.frets,null);
 });
 
 // Every Circle of Fifths path that sounds a chord: chords(), the native resolver, the fretboard and tab
@@ -890,10 +890,11 @@ test('a Cube move drops the fingering in the next revision and Circle of Fifths 
   const S=cube.w.__CUBEDANCE_STUDIO__;
   S.selectArrangementStep('A',0,{audition:false});
   cube.click('#transformScopeSwitch [data-tscope="chord"]');
-  assert.notEqual(S.requestSemitoneTransform(2,{forceImmediate:true})?.ok,false);
+  // An axis inversion makes it a different chord (a transpose would move the fingering instead).
+  cube.click('#btnApplyInvert');
   await settle();
   const moved=firstChord(cube.call('export'));
-  assert.equal(moved.rootPitchClass,(root+2)%12);
+  assert.notEqual(moved.rootPitchClass,root);
   assert.equal(moved.extensions?.harmonia?.fingered,undefined);
   assert.equal(cube.w.document.querySelectorAll('.host-fingered').length,0);
   const next=await sync.leave('cube',via(cube));
@@ -912,7 +913,8 @@ test('undo restores the fingering',async()=>{
   const {doc,record}=await fingeredShared();
   const cube=await receive('cube',doc), S=cube.w.__CUBEDANCE_STUDIO__;
   S.selectArrangementStep('A',0,{audition:false});
-  S.requestSemitoneTransform(2,{forceImmediate:true});
+  cube.click('#transformScopeSwitch [data-tscope="chord"]');
+  cube.click('#btnApplyInvert');
   await settle();
   assert.equal(fingeredOut(cube),undefined);
   S.undo();
@@ -1032,13 +1034,17 @@ test('a Cube section shift transposes the fingering, and undo restores it',async
   await settle();
   assert.deepEqual(fingeredOut(cube),record);
   assert.deepEqual(cube.call('chords')[0].midi,record.midis);
-  // A single-chord shift is a new chord and drops it.
+  // A single-chord shift is a transpose too: the shape moves.
   cube.click('#btnPreviewFirstToggle');
   cube.click('#transformScopeSwitch [data-tscope="chord"]');
   S.selectArrangementStep('A',0,{audition:false});
-  S.requestSemitoneTransform(2,{forceImmediate:true});
+  assert.notEqual(S.requestSemitoneTransform(2,{forceImmediate:true})?.ok,false);
   await settle();
-  assert.equal(fingeredOut(cube),undefined);
+  assert.deepEqual(fingeredOut(cube),up);
+  assert.deepEqual(cube.call('chords')[0].midi,up.midis);
+  S.undo();
+  await settle();
+  assert.deepEqual(fingeredOut(cube),record);
 });
 
 // Circle of Fifths with chord 1 received as the open C shape [x,3,2,0,1,0] at this capo.
@@ -1101,6 +1107,35 @@ test('under a capo a hosted fifths transpose moves the fingering in the sounding
   await settle();
   assert.deepEqual(fingeredOut(f),record);
   assert.equal(firstSlot(f).capoBakedIn,true);
+});
+
+test('a keyboard-only fingering moves by semitones in all three editors, with no octave jump',async()=>{
+  // Keyboard-only C: its frets are null, so down 1 is exactly its notes down 1 (as a shape it would go below the nut).
+  const src=await open('fifths');
+  src.call('activate');
+  const doc=Harmonia.harmonySync.progression(src.call('export'));
+  const c=firstChord(doc);
+  const record={v:1,midis:[48,52,55,60,64],frets:null,key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
+  Object.assign(c,{symbol:'C',rootPitchClass:0,bassPitchClass:0,pitchClasses:[0,4,7],resolvedMidiNotes:[...record.midis],
+    extensions:{...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}}});
+  const want={v:1,midis:[47,51,54,59,63],frets:null,key:'3,6,11/11'};
+  const f=await receive('fifths',doc);
+  assert.deepEqual(fingeredOut(f),record,'fifths keeps it keyboard-only');
+  transposeCard(f,11);
+  await settle();
+  assert.deepEqual(fingeredOut(f),want,'fifths');
+  assert.deepEqual(f.call('chords')[0].midi,want.midis,'fifths sounds');
+  const t=await receive('tonnetz',doc);
+  t.w.document.querySelector('[data-td-shift="-1"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(t),want,'tonnetz');
+  assert.deepEqual(t.call('chords')[0].midi,want.midis,'tonnetz sounds');
+  const cube=await receive('cube',doc), S=cube.w.__CUBEDANCE_STUDIO__;
+  S.selectArrangementStep('A',0,{audition:false});
+  assert.notEqual(S.requestSemitoneTransform(-1,{forceImmediate:true})?.ok,false);
+  await settle();
+  assert.deepEqual(fingeredOut(cube),want,'cube');
+  assert.deepEqual(cube.call('chords')[0].midi,want.midis,'cube sounds');
 });
 
 test('patterns play over fingered notes',async()=>{

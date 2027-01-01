@@ -177,12 +177,11 @@ export function runtime(app) {
     // A chord fingered in Circle of Fifths sounds exactly its fingered notes on every path.
     insert('  function resolveStepSoundingMidi(step, context = {}) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
     insert('  function pushUndo() {','    hostArmFingerCheck();');
-    // A section semitone shift is a transpose: each fingering moves with its chord (Harmonia.fingering.transpose),
-    // immediately and through the preview, and the finger check keeps the moved record.
-    replace('      nextArr[idx] = res.nextStep;\n    }',"      nextArr[idx] = res.nextStep;\n    }\n    if (state.transformScope === 'section') hostTransposeSteps(arr, nextArr, indices, delta);");
-    replace('    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);',"    hostNoteTranspose(state.transformScope === 'section');\n    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);");
-    replace('      state.pendingPreview = {\n        label,\n        secKey,',"      state.pendingPreview = {\n        label,\n        hostSectionShift: state.transformScope === 'section',\n        secKey,");
-    replace('    const pv = state.pendingPreview;\n    pushUndo();','    const pv = state.pendingPreview;\n    hostNoteTranspose(pv.hostSectionShift);\n    pushUndo();');
+    // A semitone shift, of a chord or a section, is a transpose: each fingering moves with its chord
+    // (Harmonia.fingering.transpose), immediately and through the preview, and the finger check keeps the moved record.
+    replace('      nextArr[idx] = res.nextStep;\n    }',"      nextArr[idx] = res.nextStep;\n    }\n    hostTransposeSteps(arr, nextArr, indices, delta);");
+    replace('    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);',"    hostNoteTranspose();\n    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);");
+    replace('    const pv = state.pendingPreview;\n    pushUndo();','    const pv = state.pendingPreview;\n    hostNoteTranspose();\n    pushUndo();');
     // A fingered chord lives on its step, so native saves and undo snapshots keep it.
     replace('      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null\n    };',
       '      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null,\n      ...(opts.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(opts.hostFingered)) } : {})\n    };');
