@@ -375,6 +375,23 @@ try {
   const dropped=eighth.filter((a,i)=>i%2&&a!=='-').length;
   assert.ok(dropped>0);
   assert.equal(await page.locator('#patterns .pnote').innerText(),dropped+' steps between the new grid\'s steps dropped');
+  // The drawer's 3/4 control cuts the selected Campfire Strum to three beats and lists only 3/4 presets; 4/4 restores it.
+  const firstId=await page.locator('#patterns .pcard').first().getAttribute('data-id');
+  await page.evaluate(id=>Harmonia.patternStore.setPattern(id,Harmonia.patterns.preset('campfire')),firstId);
+  await page.locator('#patterns .pcard .ppick').first().click();
+  const chipName=()=>page.locator('#patterns .pcard').first().locator('small').textContent();
+  const menu=()=>page.locator('#patterns select[aria-label="Pattern"] option').allInnerTexts();
+  await page.locator('#patterns .chip[title="Time signature 3/4"]').click();
+  await page.waitForTimeout(500);
+  assert.equal((await stepsNow()).length,6,'an 8th pattern has six steps in 3/4');
+  assert.ok((await menu()).includes('Waltz arpeggio'));
+  assert.ok(!(await menu()).includes('Travis Pick'));
+  assert.equal(await chipName(),'Campfire Strum (cut)');
+  assert.equal(await page.locator('#patterns .chip[title="Time signature 3/4"]').getAttribute('aria-pressed'),'true');
+  await page.locator('#patterns .chip[title="Time signature 4/4"]').click();
+  await page.waitForTimeout(500);
+  assert.equal((await stepsNow()).length,8,'4/4 restores eight steps');
+  assert.equal(await chipName(),'Campfire Strum');
   assert.deepEqual(errors,[]);
   console.log('patterns-browser: ok ('+cubeNotes.length+' identical notes)');
 } finally {

@@ -98,6 +98,15 @@
         if (!silent) changed();
         return summary();
       },
+      setMeter({meter,lengths}) {
+        if (!Array.isArray(meter) || meter.length!==2 || !meter.every(n=>Number.isInteger(n) && n>0) ||
+            (lengths!==null && !(Array.isArray(lengths) && lengths.every(l=>l && typeof l.id==='string' && Number.isInteger(l.beats) && l.beats>0))))
+          throw Error('Invalid meter');
+        // Adapters without meter support yet keep their own lengths.
+        editor.setMeter?.(meter,lengths);
+        changed();
+        return summary();
+      },
       setLoop({loop}) {
         if (typeof loop!=='boolean') throw Error('Invalid loop');
         hostLoop.on=loop;
@@ -149,7 +158,7 @@
       try {
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
-            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id',setLoop:'loop'}[m.op]||''))
+            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id',setLoop:'loop',setMeter:'lengths,meter'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});

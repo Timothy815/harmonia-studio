@@ -9,7 +9,7 @@ async function workspace(query,exercise,storage) {
   const dom=new JSDOM(readFileSync('site/index.html','utf8'),{url,runScripts:'outside-only'});
   const w=dom.window, origin=w.location.origin;
   const byId=id=>w.document.getElementById(id);
-  const errors=[], frames=[], circles=[], playback=[];
+  const errors=[], frames=[], circles=[], playback=[], sent=[];
   const hostedFrames=new WeakMap();
   if(storage) w.sessionStorage.setItem(headKey,storage);
   Object.assign(w,{isSecureContext:true,TextEncoder,TextDecoder,File,structuredClone});
@@ -38,6 +38,7 @@ async function workspace(query,exercise,storage) {
     (app==='fifths'?circles:frames).push(editor);
     peer.postMessage=async(data,targetOrigin)=>{
       assert.equal(targetOrigin,origin);
+      if(data.type==='request') sent.push(structuredClone(data));
       const {w:child}=await editor;
       child.dispatchEvent(new child.MessageEvent('message',{origin,source:parent,data:structuredClone(data)}));
     };
@@ -56,7 +57,7 @@ async function workspace(query,exercise,storage) {
   try {
     for(const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src').split('?')[0],'utf8'));
     await settle();
-    await exercise({w,frames,circles,byId,click,settle,editors,errors,playback,
+    await exercise({w,frames,circles,byId,click,settle,editors,errors,playback,sent,
       visible:()=>hostedFrames.get(editors.querySelector('iframe:not([hidden])'))});
   } finally {
     for(const editor of [...frames,...circles]) (await editor).close();
@@ -485,5 +486,24 @@ test('strip selection and pending edits survive flushes',()=>workspace('',async(
   for(let i=0;i<100;i++) {await new Promise(r=>setImmediate(r)); if(!w.document.getElementById('workspace').classList.contains('busy')) break}
   const head=w.Harmonia.sync.head().mse.extensions.harmonia.patterns;
   assert.ok(head.chords.some(c=>c.locked));
+  assert.deepEqual(errors,[]);
+}));
+
+test('the meter control reaches the active editor with converted lengths',()=>workspace('',async({w,frames,click,settle,sent,errors})=>{
+  const cube=await frames[0];
+  cube.click('#btnAddCurrent');
+  cube.click('#btnAddCurrent');
+  await click('tonnetz');
+  await click('cube');
+  await new Promise(r=>setTimeout(r,700));
+  await w.Harmonia.applyMeter([3,4]);
+  await settle();
+  const op=sent.filter(m=>m.op==='setMeter').pop();
+  assert.ok(op,'setMeter was sent');
+  assert.deepEqual(op.payload.meter,[3,4]);
+  // Six two-beat chords share 4/4 bars in pairs; each pair splits a 3/4 bar as 2 + 1.
+  assert.deepEqual(op.payload.lengths.map(l=>l.beats),[2,1,2,1,2,1]);
+  assert.ok(op.payload.lengths.every(l=>typeof l.id==='string'));
+  assert.deepEqual(JSON.parse(JSON.stringify(w.Harmonia.patternStore.meter)),[3,4]);
   assert.deepEqual(errors,[]);
 }));

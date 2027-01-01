@@ -5,11 +5,12 @@
   const LABEL = {D: '↓', U: '↑', B: 'B', H: 'H', '1': '1', '2': '2', '3': '3', '4': '4', T: 'Top', N: 'Next ↑', X: '×', '-': '—', '.': '·'};
   const PAINT = [['D', '↓ Down'], ['U', '↑ Up'], ['B', 'B Bass'], ['H', 'H High'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'],
     ['T', 'Top'], ['N', 'Next ↑'], ['X', '× Mute'], ['-', '— Hold'], ['.', '· Rest']];
+  const METERS = [['4/4', '4/4'], ['3/4', '3/4']];
   const SUBDIV = [['4', 'Quarter'], ['8', '8th'], ['16', '16th'], ['3', 'Triplet']];
   const BARS = [[0.5, '½'], [1, '1'], [2, '2'], [4, '4']];
   const ACCENT = ['soft', 'normal', 'accent'];
 
-  function mount(root, {store, call}) {
+  function mount(root, {store, call, getMeter = () => store.meter, onMeter}) {
     const doc = root.ownerDocument;
     const el = (tag, attrs, ...kids) => {
       const n = doc.createElement(tag);
@@ -51,10 +52,10 @@
     };
 
     const entry = () => selected && store.entry(selected);
-    const nameOf = e => e.asPlayed ? 'As played' : (e.pattern.name || 'Custom');
+    const nameOf = e => e.asPlayed ? 'As played' : (e.pattern.name || 'Custom') + (e.pattern.cut ? ' (cut)' : '');
     const options = () => {
       const groups = [];
-      H.patterns.presetsFor([4, 4]).forEach(p => {
+      H.patterns.presetsFor(getMeter()).forEach(p => {
         let g = groups.find(x => x.name === p.group);
         if (!g) groups.push(g = {name: p.group, items: []});
         g.items.push({id: p.id, name: p.name, pattern: p.pattern});
@@ -178,6 +179,7 @@
         b.onclick = () => fn(v);
         return b;
       });
+      if (onMeter) row1.append(...chip(METERS, getMeter().join('/'), v => onMeter(v.split('/').map(Number)), 'Time signature'));
       row1.append(...chip(SUBDIV, e.pattern.subdiv, v => resize({subdiv: v}), 'Subdivision'),
         ...chip(BARS, e.pattern.bars, v => resize({bars: Number(v)}), 'Length in bars'));
       const copy = button('Copy'), paste = button('Paste'), all = button('Apply All'), play = button('Play chord');
@@ -236,7 +238,7 @@
     }
     let sig = '';
     function refresh(list) {
-      const next = JSON.stringify([list.map(c => [c.id, c.symbol]), store.swing, store.library(),
+      const next = JSON.stringify([list.map(c => [c.id, c.symbol]), store.swing, getMeter(), store.library(),
         list.map(c => store.entry(c.id))]);
       if (next === sig && chords.length === list.length) return;
       sig = next;

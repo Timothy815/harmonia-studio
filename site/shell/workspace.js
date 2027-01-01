@@ -76,7 +76,18 @@
       update();
     }
   }
-  const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload)});
+  // The piece's meter: the store cuts or restores each chord's pattern and length, and the active editor takes the new lengths.
+  async function applyMeter(meter) {
+    const channel=active;
+    if(!synced(channel) || Harmonia.meter.same(patternStore.meter,meter)) return;
+    await channel.call('stop');
+    const {lengths}=patternStore.setMeter(meter,await channel.call('chords'));
+    await channel.call('setMeter',{meter,lengths});
+    strip.refresh(await rekey(channel,null));
+  }
+  Harmonia.applyMeter=applyMeter;
+  const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload),
+    onMeter:meter=>applyMeter(meter).catch(e=>status('Stopped · '+e.message))});
   // Loop is a workspace choice that both editors honor; it defaults to on.
   let loop=true;
   try {loop=localStorage.getItem('harmonia.loop')!=='0'} catch {}
