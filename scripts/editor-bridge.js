@@ -1,5 +1,7 @@
   // Executed inside the editor IIFE, after its original listeners are installed.
   var hostPatterns={enabled:false, byChord:{}, swing:0};
+  // Loop is null until the workspace sets it; null keeps the standalone behaviour.
+  var hostLoop={on:null};
   const hostAudio={
     active:false, allowed:false, buses:new Map(), timers:new Set(),
     schedule(callback,delay) {
@@ -89,6 +91,11 @@
         if (!silent) changed();
         return summary();
       },
+      setLoop({loop}) {
+        if (typeof loop!=='boolean') throw Error('Invalid loop');
+        hostLoop.on=loop;
+        return summary();
+      },
       auditionChord({id}) {
         if (typeof id!=='string' || !id) throw Error('Invalid chord id');
         editor.audition(id);
@@ -134,7 +141,7 @@
       try {
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
-            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id'}[m.op]||''))
+            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id',setLoop:'loop'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});

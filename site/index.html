@@ -6,24 +6,24 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src 'self'; img-src 'self' data:; connect-src https://tonejs.github.io/audio/salamander/; base-uri 'none'; form-action 'none'">
 <title>Musical Exchange Preview · Harmonia Studio</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./studio.css?v=6a0f99cf0035575c">
-<link rel="stylesheet" href="./shell/workspace.css?v=6a0f99cf0035575c">
-<script defer src="./shared/exchange/session.js?v=6a0f99cf0035575c"></script>
-<script defer src="./adapters/cube-runtime.js?v=6a0f99cf0035575c"></script>
-<script defer src="./adapters/tonnetz-runtime.js?v=6a0f99cf0035575c"></script>
-<script defer src="./adapters/route.js?v=6a0f99cf0035575c"></script>
-<script defer src="./shared/exchange/validate.js?v=6a0f99cf0035575c"></script>
-<script defer src="./shared/exchange/compare.js?v=6a0f99cf0035575c"></script>
-<script defer src="./preview.js?v=6a0f99cf0035575c"></script>
-<script src="./shell/transfer.js?v=6a0f99cf0035575c" defer></script>
-<script src="./shell/registry.js?v=6a0f99cf0035575c" defer></script>
-<script src="./shell/channel.js?v=6a0f99cf0035575c" defer></script>
-<script src="./shell/harmony-sync.js?v=6a0f99cf0035575c" defer></script>
-<script src="./shell/pattern-presets.js?v=6a0f99cf0035575c" defer></script>
-<script src="./shell/patterns.js?v=6a0f99cf0035575c" defer></script>
-<script src="./shell/pattern-state.js?v=6a0f99cf0035575c" defer></script>
-<script src="./shell/pattern-strip.js?v=6a0f99cf0035575c" defer></script>
-<script src="./shell/workspace.js?v=6a0f99cf0035575c" defer></script>
+<link rel="stylesheet" href="./studio.css?v=2a6a2d1def99f76a">
+<link rel="stylesheet" href="./shell/workspace.css?v=2a6a2d1def99f76a">
+<script defer src="./shared/exchange/session.js?v=2a6a2d1def99f76a"></script>
+<script defer src="./adapters/cube-runtime.js?v=2a6a2d1def99f76a"></script>
+<script defer src="./adapters/tonnetz-runtime.js?v=2a6a2d1def99f76a"></script>
+<script defer src="./adapters/route.js?v=2a6a2d1def99f76a"></script>
+<script defer src="./shared/exchange/validate.js?v=2a6a2d1def99f76a"></script>
+<script defer src="./shared/exchange/compare.js?v=2a6a2d1def99f76a"></script>
+<script defer src="./preview.js?v=2a6a2d1def99f76a"></script>
+<script src="./shell/transfer.js?v=2a6a2d1def99f76a" defer></script>
+<script src="./shell/registry.js?v=2a6a2d1def99f76a" defer></script>
+<script src="./shell/channel.js?v=2a6a2d1def99f76a" defer></script>
+<script src="./shell/harmony-sync.js?v=2a6a2d1def99f76a" defer></script>
+<script src="./shell/pattern-presets.js?v=2a6a2d1def99f76a" defer></script>
+<script src="./shell/patterns.js?v=2a6a2d1def99f76a" defer></script>
+<script src="./shell/pattern-state.js?v=2a6a2d1def99f76a" defer></script>
+<script src="./shell/pattern-strip.js?v=2a6a2d1def99f76a" defer></script>
+<script src="./shell/workspace.js?v=2a6a2d1def99f76a" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -75,6 +75,7 @@
 <button id="send" class="primary" title="Preview an independent copy in Tonnetz">Send to Tonnetz</button>
 <button id="back" hidden title="Return to Cube Dance">← Cube Dance</button>
 </div>
+<button id="loop" aria-pressed="true" title="Loop section and song playback until stopped">Loop</button>
 <button id="panic" aria-label="Stop All Audio" title="Stop All Audio"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg></button>
 <button id="expand" aria-label="Expanded workspace" title="Toggle expanded workspace" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
 </nav>

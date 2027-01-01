@@ -31,6 +31,14 @@ export function runtime(app) {
     }));
     document.querySelectorAll('[data-close-modal]').forEach(`);
     replace("if (state.autoOrbit && state.viewMode === '3d' && !dragging)", "if (hostAudio.active && state.autoOrbit && state.viewMode === '3d' && !dragging)");
+    // Hosted Loop: section and song playback wraps to the start until stopped; standalone still plays once.
+    replace(`    const totalMs = Math.round(plan.totalTicks * secPerTick * 1000) + 120;
+    const endTimer = setTimeout(() => {
+      state.isPlaying = false;`,`    const loops = hostLoop.on === true && !silent;
+    const totalMs = Math.round(plan.totalTicks * secPerTick * 1000) + (loops ? 0 : 120);
+    const endTimer = setTimeout(() => {
+      if (loops && state.isPlaying) { playPerformancePlan(plan, { silent, onDone }); return; }
+      state.isPlaying = false;`);
     // The standalone Guitar option has no matching sample bank.
     insert("    const SALAMANDER_NAMES = ['C','Ds','Fs','A'];","    sampleBanks.guitar = sampleBanks.nylon;");
     // The Arp options send 'up'/'down', but playback and export expect 'arpUp'/'arpDown'.
@@ -95,6 +103,19 @@ export function runtime(app) {
     replace('Math.round(Number(midi) || 60)));\n    const vel =','Math.round(midi ?? 60)));\n    const vel =');
     // Track native destinations, including metronome and percussion.
     html=html.replace(/\.connect\((nativeCtx|clickCtx|ctx)\.destination\)/g,'.connect(hostAudio.output($1))');
+    // Hosted Loop: the step player already wraps, so Loop off stops it at the end; the timeline player restarts when Loop is on.
+    replace(`      songQueueIdx = (songQueueIdx + 1) % songQueue.length;
+      progTimeout = setTimeout(scheduleNextProgStep, Math.round(durSec * 1000));`,`      songQueueIdx = (songQueueIdx + 1) % songQueue.length;
+      progTimeout = setTimeout(hostLoop.on === false && songQueueIdx === 0 ? stopProgressionPlayback : scheduleNextProgStep, Math.round(durSec * 1000));`);
+    replace(`    state.playStepIdx = (state.playStepIdx + 1) % state.progression.length;
+    progTimeout = setTimeout(scheduleNextProgStep, Math.round(durSec * 1000));`,`    state.playStepIdx = (state.playStepIdx + 1) % state.progression.length;
+    progTimeout = setTimeout(hostLoop.on === false && state.playStepIdx === 0 ? stopProgressionPlayback : scheduleNextProgStep, Math.round(durSec * 1000));`);
+    replace(`      if (state.isPlayingProg) stopProgressionPlayback();
+    }, Math.max(120, Math.round(totalSec * 1000) + 120));`,`      if (state.isPlayingProg && hostLoop.on === true) {
+        multitrackPlaybackTimers = [];
+        if (!scheduleAuthoritativeMultitrackPlayback(mode)) stopProgressionPlayback();
+      } else if (state.isPlayingProg) stopProgressionPlayback();
+    }, hostLoop.on === true ? Math.max(1, Math.round(totalSec * 1000)) : Math.max(120, Math.round(totalSec * 1000) + 120));`);
     // Hosted chord patterns replace the groove: playback, audition and MIDI export render the same events.
     const grooveCall='playGrooveForStep(state.activeNotes, pcToBassMidi(effBassPc), beats);';
     if (html.split(grooveCall).length!==3) throw Error('Expected two groove calls');

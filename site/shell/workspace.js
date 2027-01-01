@@ -77,6 +77,11 @@
     }
   }
   const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload)});
+  // Loop is a workspace choice that both editors honor; it defaults to on.
+  let loop=true;
+  try {loop=localStorage.getItem('harmonia.loop')!=='0'} catch {}
+  $('loop').setAttribute('aria-pressed',String(loop));
+  const sendLoop=async channel=>{try {await channel.call('setLoop',{loop})} catch {}};
   let stripKey='', lastEditorSel;
   async function syncStrip() {
     const channel=active;
@@ -313,6 +318,7 @@
           const entered=await sync.enter(channel.app,channel.call,restorer(channel));
           if(entered.loaded==='none') await rekey(channel,null);
         }
+        await sendLoop(channel);
         channel.status=await channel.call('activate');
       }
       project.select(id,channel?.documentId);
@@ -484,6 +490,12 @@
   $('export').onclick=()=>run(()=>download('export'));
   $('original').onclick=()=>run(()=>download('original'));
   $('revision').onclick=()=>run(()=>download('revision'));
+  $('loop').onclick=()=>{
+    loop=!loop;
+    $('loop').setAttribute('aria-pressed',String(loop));
+    try {localStorage.setItem('harmonia.loop',loop?'1':'0')} catch {}
+    for(const channel of channels()) sendLoop(channel);
+  };
   $('panic').onclick=async()=>{
     const results=await Promise.allSettled(channels().map(c=>c.call('panic')));
     status(results.some(r=>r.status==='rejected')?'An editor did not confirm stop':'All editors stopped');
