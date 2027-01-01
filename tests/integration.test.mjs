@@ -1533,3 +1533,21 @@ test('tab runtime is hosted and isolated',async()=>{
   assert.equal(typeof h.call('snapshot').schemaVersion,'string');
   assert.equal(Object.keys(h.w.localStorage).filter(k=>k.startsWith('tablature_')).length,0);
 });
+
+test('a hosted load that only changes the capo redraws Circle of Fifths at that capo',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const shared=JSON.parse(JSON.stringify(Harmonia.harmonySync.progression(h.call('export'))));
+  assert.ok(shared.chords.length);
+  // As played chords keep their recorded notes, so hostVoice changes no slot; the native capo stays 0.
+  shared.chords=shared.chords.map(c=>({...c,asPlayed:true}));
+  shared.extensions.circleOfFifths.capo=0;
+  shared.extensions.harmonia={...shared.extensions.harmonia,capo:2};
+  const x=await open('fifths');
+  x.call('activate');
+  x.call('importHarmony',{text:JSON.stringify(shared)});
+  assert.equal(x.w.eval('state').capo,2);
+  const badge=x.w.document.getElementById('capoReadoutBadge');
+  assert.ok(!badge.classList.contains('hidden'));
+  assert.match(badge.textContent,/Sounding/);
+});

@@ -85,7 +85,9 @@
   }
   // The shared capo travels on the progression; 0 when no editor has set one.
   const clampCapo = n => Math.min(7, Math.max(0, Math.round(Number(n) || 0)));
-  const capoOf = mse => clampCapo(mse?.extensions?.harmonia?.capo);
+  // An older document without the shared capo falls back as Circle of Fifths imports it.
+  const capoOf = mse => clampCapo([mse?.extensions?.harmonia?.capo, mse?.extensions?.circleOfFifths?.capo,
+    mse?.tracks?.[0]?.capo, mse?.metadata?.capo].find(n => typeof n === 'number'));
   const withCapo = (mse, capo) => ({...mse, extensions: {...mse?.extensions, harmonia: {...mse?.extensions?.harmonia, capo: clampCapo(capo)}}});
   H.fingering = {chordKey, sameChord, mapFrets, transpose, attach, collect, tag, capoOf, withCapo};
 })();

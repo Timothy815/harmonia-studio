@@ -38,9 +38,10 @@
     flushTimer=setTimeout(flush,400);
   }});
   const chordsFrom=mse=>(mse?.chords||[]).map(c=>({id:c.id,startTick:c.startTick,asPlayed:!!c.asPlayed}));
-  // An editor without a capo carries the head's, so a Cube or Tonnetz edit does not drop it.
-  const carryCapo=mse=>{const capo=Harmonia.fingering.capoOf(Harmonia.sync?.head()?.mse);
-    return mse.extensions?.harmonia?.capo===undefined && capo ? Harmonia.fingering.withCapo(mse,capo) : mse};
+  // An editor without a capo carries the head's, even 0, so a Cube or Tonnetz edit does not drop it
+  // and a track capo of its own does not become the shared one.
+  const carryCapo=mse=>{const head=Harmonia.sync?.head();
+    return mse.extensions?.harmonia?.capo===undefined && head ? Harmonia.fingering.withCapo(mse,Harmonia.fingering.capoOf(head.mse)) : mse};
   const decorate=mse=>(mse=carryCapo(mse),{...mse,extensions:{...mse.extensions,harmonia:{...mse.extensions?.harmonia,patterns:patternStore.toMse(chordsFrom(mse))}}});
   const sync=Harmonia.sync=Harmonia.harmonySync.create({storage,decorate});
   async function push(channel,silent) {

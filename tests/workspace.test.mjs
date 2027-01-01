@@ -535,3 +535,20 @@ test('fifths half-bar chords keep their 4/4 pattern through repeated meter round
   assert.ok(list.length>=2);
   assert.deepEqual(errors,[]);
 }));
+
+test('an editor capo outside the shared one does not reach Circle of Fifths',()=>workspace('',async({w,frames,circles,click,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<3;i++) cube.click('#btnAddCurrent');
+  await click('tonnetz');
+  const doc=exported(await frames[1]);
+  // A Tonnetz export whose guitar track carries its own capo, which is not the shared capo.
+  doc.tracks=[{...doc.tracks[0],capo:3},...doc.tracks.slice(1)];
+  doc.chords[0].resolvedMidiNotes=doc.chords[0].resolvedMidiNotes.map(m=>m+12);
+  const published=await w.Harmonia.sync.leave('tonnetz',async op=>op==='export'?structuredClone(doc):null);
+  assert.equal(published.published,true);
+  await click('fifths');
+  assert.equal(w.Harmonia.sync.head().origin,'tonnetz');
+  assert.equal(w.Harmonia.fingering.capoOf(w.Harmonia.sync.head().mse),0);
+  assert.equal((await circles[0]).w.eval('state').capo,0);
+  assert.deepEqual(errors,[]);
+}));

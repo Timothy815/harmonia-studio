@@ -420,6 +420,7 @@
       const result=CircleOfFifthsFileExchange.commitImportTransaction(JSON.stringify(keyed),{importMode:'replace'});
       if (!result.ok) throw Error(result.error || 'fifths declined import');
       // The shared capo wins over a native one; without it the native capo stays.
+      const nativeCapo=state.capo;
       if (doc?.extensions?.harmonia?.capo!==undefined) {
         state.capo=Harmonia.fingering.capoOf(doc);
         const select=document.getElementById('capoSelect');
@@ -427,6 +428,8 @@
       }
       ({sections:hostSections,extras:hostExtras}=hostSectionsFrom(doc));
       hostVoice(doc);
+      // The import drew at the native capo; redraw when the shared one differs, even if no slot changed.
+      if (state.capo!==nativeCapo) renderAll();
     },
     // Sections A..D in play order; each slot is one shared chord keyed by its shared id (hostChordIds).
     chords:()=>{ const ids=hostChordIds(); return hostPlacements().map(cp=>({id:ids.get(cp.slot),startTick:cp.startTick,durationTicks:cp.durationTicks,

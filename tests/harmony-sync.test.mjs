@@ -258,3 +258,8 @@ test('digest carries the capo only when it is not 0',()=>{
   assert.notEqual(digest(capo(2)),digest(base));
   assert.notEqual(digest(capo(2)),digest(capo(3)));
 });
+test('an older document carrying only a native capo digests as that capo',()=>{
+  const {digest}=create(), base=mse([60,64]);
+  const native={...base,extensions:{...base.extensions,circleOfFifths:{capo:2}}};
+  assert.equal(digest(native),digest(Harmonia.fingering.withCapo(base,2)));
+});

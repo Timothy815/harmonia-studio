@@ -109,3 +109,12 @@ test('the shared capo reads 0 when missing and clamps to 0..7',()=>{
   assert.equal(m.extensions.harmonia.capo,undefined);
   assert.equal(c.extensions.harmonia.patterns,null);
 });
+test('an older document without a shared capo falls back as Circle of Fifths imports it',()=>{
+  assert.equal(F.capoOf({extensions:{circleOfFifths:{capo:3}}}),3);
+  assert.equal(F.capoOf({tracks:[{capo:4}],metadata:{capo:1}}),4);
+  assert.equal(F.capoOf({tracks:[{}],metadata:{capo:5}}),5);
+  assert.equal(F.capoOf({extensions:{circleOfFifths:{capo:9}}}),7);
+  // The shared capo wins, 0 included.
+  assert.equal(F.capoOf({extensions:{harmonia:{capo:2},circleOfFifths:{capo:3}},tracks:[{capo:4}]}),2);
+  assert.equal(F.capoOf({extensions:{harmonia:{capo:0},circleOfFifths:{capo:3}}}),0);
+});
