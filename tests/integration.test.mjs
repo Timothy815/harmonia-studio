@@ -607,3 +607,103 @@ test('fifths exports and receives a fingering',async()=>{
   // Circle of Fifths keeps frets for every fingering it holds, so the mapped frets go back out.
   assert.deepEqual(third.call('export').chords.slice().sort((a,b)=>a.startTick-b.startTick)[0].extensions.harmonia.fingered.frets,k.frets);
 });
+
+// Every Circle of Fifths path that sounds a chord: chords(), the native resolver, the fretboard and tab
+// notes, the performance (MIDI) events and the shared export.
+function fifthsSounds(h) {
+  const w=h.w, st=w.eval('state'), uniq=a=>[...new Set(a)].sort((x,y)=>x-y);
+  const cp=w.eval('CanonicalTimelineResolver').resolveProjectTimeline(st,'all').chordPlacements[0];
+  const events=w.eval('PerformanceEventResolver').resolveProjectPerformanceEvents({scope:'all'}).noteEvents
+    .filter(e=>e.startTick>=cp.startTick && e.startTick<cp.startTick+cp.durationTicks);
+  const first=h.call('export').chords.slice().sort((a,b)=>a.startTick-b.startTick)[0];
+  return {capo:st.capo,
+    chords:uniq(h.call('chords')[0].midi),
+    resolver:uniq(w.eval('PerformanceEventResolver').resolveSlotSoundingMidis(cp.slot,st.capo)),
+    fretboard:uniq(w.eval('getSlotFretNotes')(cp.slot).map(n=>n.soundingMidi)),
+    events:uniq(events.map(e=>e.midi)),
+    shared:uniq(first.resolvedMidiNotes),
+    fingered:first.extensions?.harmonia?.fingered};
+}
+
+test('a fingering sounds the same notes on every path at any capo',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const capo=(x,n)=>{const s=x.w.document.getElementById('capoSelect');s.value=String(n);s.dispatchEvent(new x.w.Event('change'));};
+  capo(h,2);
+  const slot=x=>JSON.parse(JSON.stringify(x.w.eval('CanonicalTimelineResolver').resolveProjectTimeline(x.w.eval('state'),'all').chordPlacements[0].slot));
+  const before=slot(h);
+  const fret=async(s,f)=>{
+    h.w.document.querySelector(`#fretboardSvg .fret-hit[data-s="${s}"][data-f="${f}"]`).dispatchEvent(new h.w.MouseEvent('click',{bubbles:true}));
+    await new Promise(r=>setTimeout(r,0));
+  };
+  const low=before.frets.findIndex(f=>f!==null);
+  await fret(low,before.frets[low]);
+  await fret(5,before.frets[5]===8?7:8);
+  const mine=slot(h);
+  assert.equal(mine.customVoicing,true);
+  const exported=h.call('export');
+  const record=fifthsSounds(h).fingered;
+  // The record sounds the capo and its frets are absolute, as if played without one.
+  assert.deepEqual(record.midis,mine.midis.map(m=>m+2));
+  assert.deepEqual(record.frets,mine.frets.map(f=>f===null ? null : f+2));
+  assert.equal(record.key.split('/')[1],String(record.midis[0]%12));
+  const every=(x,want)=>{
+    const got=fifthsSounds(x);
+    for (const path of ['chords','resolver','fretboard','events','shared']) assert.deepEqual(got[path],want,path+' at capo '+got.capo);
+    assert.deepEqual(got.fingered,record,'record at capo '+got.capo);
+  };
+  every(h,record.midis);
+  const sendTo=async(n,doc=exported)=>{
+    const shared=JSON.parse(JSON.stringify(Harmonia.harmonySync.progression(doc)));
+    shared.extensions.circleOfFifths.capo=n;
+    const x=await open('fifths');
+    x.call('activate');
+    x.call('importHarmony',{text:JSON.stringify(shared)});
+    assert.equal(x.w.eval('state').capo,n);
+    return x;
+  };
+  // At the same capo the receiver holds the chord exactly as it was fingered.
+  const same=await sendTo(2);
+  assert.deepEqual([slot(same).midis,slot(same).frets,slot(same).capoBakedIn],[mine.midis,mine.frets,false]);
+  every(same,record.midis);
+  // Without a capo the same strings are fretted two higher.
+  const none=await sendTo(0);
+  assert.deepEqual([slot(none).midis,slot(none).frets,slot(none).capoBakedIn],[record.midis,record.frets,false]);
+  every(none,record.midis);
+  // A deliberate edit moves one note, not the chord.
+  const s5=slot(none).frets[5];
+  none.w.document.querySelector(`#fretboardSvg .fret-hit[data-s="5"][data-f="${s5+1}"]`).dispatchEvent(new none.w.MouseEvent('click',{bubbles:true}));
+  await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual(fifthsSounds(none).chords,[...record.midis.slice(0,-1),record.midis.at(-1)+1].sort((a,b)=>a-b));
+  // Above a string's absolute fret the capo cannot be written, so the capo is baked in and the notes stay exact.
+  const high=Math.max(...record.frets.filter(f=>f!==null))>=9 ? Math.min(...record.frets.filter(f=>f!==null))+1 : 9;
+  const above=await sendTo(Math.min(7,high));
+  assert.deepEqual([slot(above).midis,slot(above).frets,slot(above).capoBakedIn],[record.midis,record.frets,true]);
+  every(above,record.midis);
+});
+
+test('receiving a fingering then re-importing the head changes nothing',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const s=h.w.document.getElementById('capoSelect');
+  s.value='3';
+  s.dispatchEvent(new h.w.Event('change'));
+  const cell=h.w.document.querySelector('#fretboardSvg .fret-hit[data-s="5"][data-f="10"]');
+  cell.dispatchEvent(new h.w.MouseEvent('click',{bubbles:true}));
+  await new Promise(r=>setTimeout(r,0));
+  // What the shared head's digest covers: sections, each chord's timing, symbol, notes and fingering, and the notes.
+  const music=x=>{
+    const doc=Harmonia.harmonySync.progression(x.call('export'));
+    return JSON.stringify([doc.sections.map(q=>[q.name,q.startTick,q.durationTicks]),
+      doc.chords.map(c=>[c.startTick,c.durationTicks,c.symbol,c.resolvedMidiNotes,c.extensions?.harmonia?.fingered??null]),doc.noteEvents]);
+  };
+  const text=JSON.stringify(Harmonia.harmonySync.progression(h.call('export'))), head=music(h);
+  assert.ok(JSON.parse(text).chords.some(c=>c.extensions?.harmonia?.fingered));
+  const x=await open('fifths');
+  x.call('activate');
+  x.call('importHarmony',{text});
+  assert.equal(music(x),head);
+  // Another editor publishing the same head re-imports it here.
+  x.call('importHarmony',{text:JSON.stringify(Harmonia.harmonySync.progression(x.call('export')))});
+  assert.equal(music(x),head);
+});

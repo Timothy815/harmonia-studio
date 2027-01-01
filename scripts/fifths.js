@@ -162,25 +162,33 @@
     chords:()=>hostPlacements().map(cp=>({id:cp.slot.id,startTick:cp.startTick,durationTicks:cp.durationTicks,
       midi:slotMidis(cp.slot,hostCapo()),asPlayed:Boolean(cp.slot.literalPitchLocked),style:'fifths',symbol:getSlotDisplayName(cp.slot)})),
     // A custom voicing is fingered; as played chords also carry customVoicing natively but stay as played.
-    // A fingered chord's identity comes from its symbol (root, quality and slash bass), not its notes,
-    // so a voicing stripped to two strings is still that chord.
+    // A fingered chord's identity comes from its symbol (root and quality), not its notes, so a voicing
+    // stripped to two strings is still that chord. Its bass is the lowest sounding note, as the sync sets it.
+    // The record is capo-free: midis sound as given and frets are absolute, as if played without a capo.
     fingerings:()=>hostPlacements().filter(({slot})=>slot.customVoicing && !slot.literalPitchLocked && slot.performanceSource!=='imported_exact').map(({slot,startTick})=>{
       const intervals=CHORD_QUALITIES[slot.quality]?.intervals;
       const pcs=intervals ? intervals.map(iv=>slot.rootPc+iv) : (slot.pitchClasses||[slot.rootPc]);
-      const frets=Array.isArray(slot.frets) && slot.frets.some(f=>f!==null) ? [...slot.frets] : null;
-      return {startTick,fingered:{v:1,midis:slotMidis(slot,hostCapo()),frets,key:Harmonia.fingering.chordKey(pcs,slot.bassPc??slot.rootPc)}};
+      const midis=slotMidis(slot,hostCapo()), shift=slot.capoBakedIn ? 0 : hostCapo();
+      const frets=Array.isArray(slot.frets) && slot.frets.some(f=>f!==null) ? slot.frets.map(f=>f===null || f===undefined ? null : f+shift) : null;
+      return {startTick,fingered:{v:1,midis,frets,key:Harmonia.fingering.chordKey(pcs,midis[0])}};
     }),
-    // The fingered notes sound as given, so the capo is already in them.
+    // Every path (fretboard, tab, MIDI, playback and chords) must sound the record's midis exactly.
+    // Under the current capo the absolute frets become written frets, as a player would finger them.
+    // A string fretted below the capo cannot be written that way, so the chord keeps its absolute frets
+    // with the capo baked in, as hostVoice stores hosted chords; it still sounds the same notes.
     receiveFingerings(map) {
       if (!map?.size) return;
+      const capo=hostCapo();
       for (const {slot,startTick,secKey} of CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements) {
         const f=SECTION_KEYS.includes(secKey) && map.get(startTick);
         if (!f) continue;
-        const mapped=f.frets ? null : mapMidisToFretsGlobal(f.midis);
-        Object.assign(slot,{customVoicing:true,midis:[...f.midis],frets:f.frets ? [...f.frets] : mapped.frets});
+        const mapped=f.frets ? {frets:f.frets,unplayable:[]} : mapMidisToFretsGlobal(f.midis);
+        const written=mapped.frets.every(x=>x===null || x>=capo);
+        const shift=written ? capo : 0;
+        Object.assign(slot,{customVoicing:true,midis:f.midis.map(m=>m-shift),frets:mapped.frets.map(x=>x===null ? null : x-shift)});
         // Keep the shared spelling, as hostVoice does; the chord has not changed.
         syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:true});
-        Object.assign(slot,{capoBakedIn:true,unplayableNotes:mapped ? mapped.unplayable : []});
+        Object.assign(slot,{capoBakedIn:!written,unplayableNotes:mapped.unplayable.map(m=>m-shift)});
       }
       renderAll();
     },
