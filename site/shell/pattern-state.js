@@ -1,4 +1,4 @@
-/* Per-chord pattern state: locks, clipboard, apply-all, custom preset library, save/restore. */
+/* Per-chord pattern state: locks, clipboard, apply-all, custom preset library, piece meter, save/restore. */
 (function () {
   const H = (globalThis.Harmonia ||= {});
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -8,14 +8,16 @@
     const onChange = (opts && opts.onChange) || function () {};
     const P = () => H.patterns;
     const entries = new Map();
-    let lib = [], swing = 0, clip = null, seq = 0, current = new Set();
+    let lib = [], swing = 0, clip = null, seq = 0, current = new Set(), meter = [4, 4];
     const clampSwing = v => Math.max(0, Math.min(100, Number(v) || 0));
     const changed = () => onChange();
+    // A pattern written for another meter is cut to 3/4 or extended to 4/4.
+    const conform = (p, m) => H.meter.same(p.meter, m) ? clone(p) : H.meter.same(m, [4, 4]) ? P().extend(p) : P().cut(p);
     const fresh = (chord, prev) => {
-      if (chord.asPlayed) return {pattern: P().preset('ballad-pad'), locked: true, asPlayed: true};
+      if (chord.asPlayed) return {pattern: conform(P().preset('ballad-pad'), meter), locked: true, asPlayed: true};
       const id = chord.style && STYLE_PRESET[chord.style];
       const pattern = prev ? clone(prev.pattern) : id ? P().preset(id) : P().preset('ballad-pad');
-      return {pattern, locked: false, asPlayed: false};
+      return {pattern: conform(pattern, meter), locked: false, asPlayed: false};
     };
 
     const store = {
@@ -25,14 +27,43 @@
         chords.forEach(c => {
           if (!entries.has(c.id)) entries.set(c.id, fresh(c, prev));
           prev = entries.get(c.id);
+          if (prev.orig && prev.setTicks != null && c.durationTicks != null && c.durationTicks !== prev.setTicks) delete prev.orig;
         });
         changed();
       },
       entry: id => entries.get(id),
+      get meter() { return meter.slice(); },
+      // Cutting to 3/4 snapshots each chord's 4/4 pattern and length; returning restores the snapshot, or extends an edited chord.
+      setMeter(m, chords) {
+        const to = [m[0], m[1]];
+        if (H.meter.same(meter, to)) return {lengths: null};
+        const PPQ = P().PPQ, toFour = H.meter.same(to, [4, 4]);
+        const beats = chords.map(c => c.durationTicks / PPQ);
+        const conv = H.meter.convertBeats(beats, P().beatsPerBar(meter), P().beatsPerBar(to));
+        const lengths = chords.map((c, i) => {
+          const e = entries.get(c.id);
+          let b = conv[i];
+          if (e && toFour && e.orig) { e.pattern = clone(e.orig.pattern); b = e.orig.beats; }
+          else if (e && toFour) e.pattern = conform(e.pattern, to);
+          else if (e) {
+            if (!e.orig) e.orig = {pattern: clone(e.pattern), beats: beats[i]};
+            e.pattern = conform(e.orig.pattern, to);
+          }
+          if (e) e.setTicks = b * PPQ;
+          return {id: c.id, beats: b};
+        });
+        meter = to;
+        changed();
+        return {lengths};
+      },
+      lengthEdited(id) { const e = entries.get(id); if (e) delete e.orig; },
       setPattern(id, pattern, o) {
         const e = entries.get(id);
         if (!e) return;
-        e.pattern = clone(pattern);
+        const p = clone(pattern);
+        delete p.cut;
+        e.pattern = conform(p, meter);
+        delete e.orig;
         e.locked = !!(o && o.lock);
         e.asPlayed = false;
         changed();
@@ -47,7 +78,8 @@
       paste(id) {
         const e = entries.get(id);
         if (!e || !clip) return;
-        e.pattern = clone(clip);
+        e.pattern = conform(clip, meter);
+        delete e.orig;
         e.asPlayed = false;
         changed();
       },
@@ -59,7 +91,8 @@
           const e = entries.get(k);
           if (!e || k === id) return;
           if (e.locked || e.asPlayed) { kept++; return; }
-          e.pattern = clone(src.pattern);
+          e.pattern = conform(src.pattern, meter);
+          delete e.orig;
           applied++;
         });
         changed();
@@ -89,9 +122,11 @@
         return out;
       },
       toMse(chords) {
-        return {v: 1, swing, library: clone(lib), chords: chords.map(c => {
+        return {v: 1, swing, meter: meter.slice(), library: clone(lib), chords: chords.map(c => {
           const e = entries.get(c.id) || fresh(c, null);
-          return {startTick: c.startTick, pattern: clone(e.pattern), locked: e.locked, asPlayed: e.asPlayed};
+          const out = {startTick: c.startTick, pattern: clone(e.pattern), locked: e.locked, asPlayed: e.asPlayed};
+          if (e.orig) out.orig = clone(e.orig);
+          return out;
         })};
       },
       fromMse(ext, chords) {
@@ -99,6 +134,7 @@
           swing = clampSwing(ext.swing);
           lib = Array.isArray(ext.library) ? clone(ext.library) : [];
         }
+        meter = ext && Array.isArray(ext.meter) ? [ext.meter[0], ext.meter[1]] : [4, 4];
         entries.clear();
         current = new Set(chords.map(c => c.id));
         const pool = ext && Array.isArray(ext.chords) ? ext.chords.slice() : [];
@@ -113,6 +149,7 @@
             ? {pattern: clone(x.pattern), locked: !!(c.asPlayed || x.locked), asPlayed: !!c.asPlayed}
             : fresh(c, prev));
           prev = entries.get(c.id);
+          if (x && x.orig) { prev.orig = clone(x.orig); prev.setTicks = c.durationTicks; }
         });
         changed();
       },
