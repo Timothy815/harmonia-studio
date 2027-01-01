@@ -835,23 +835,29 @@ for (const app of ['cube','tonnetz']) test(`${app} plays fingered midis exactly`
   assert.deepEqual(copy.call('chords')[0].midi,record.midis);
 });
 
-test('a two-string C stays C and plays only its fingered notes',async()=>{
+// The shared progression with chord 1 (C) fingered as exactly these notes, lowest note E.
+async function fingeredC(midis) {
   const f=await open('fifths');
   f.call('activate');
   const doc=Harmonia.harmonySync.progression(f.call('export'));
   const c=firstChord(doc);
   assert.equal(c.rootPitchClass,0);
-  const record={v:1,midis:[64,67],frets:null,key:f.w.Harmonia.fingering.chordKey([0,4,7],4)};
+  const record={v:1,midis,frets:null,key:f.w.Harmonia.fingering.chordKey([0,4,7],4)};
   c.extensions={...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}};
-  c.resolvedMidiNotes=[64,67];
+  c.resolvedMidiNotes=[...midis];
+  return {doc,c,record};
+}
+test('a two-string C stays C and plays only its fingered notes',async()=>{
+  const {doc,c,record}=await fingeredC([64,67]);
   for (const app of ['cube','tonnetz']) {
     const h=await receive(app,doc);
     const [got]=h.call('chords');
-    // The chord is still C; with E as its lowest note Tonnetz spells it C/E.
-    assert.match(got.symbol,/^C(\/E)?$/,app);
+    // The symbol comes from the shared chord, not from the reduced note set.
+    assert.equal(got.symbol,'C',app);
     assert.deepEqual(got.midi,[64,67],app);
     const out=firstChord(h.call('export'));
     assert.equal(out.rootPitchClass,0,app);
+    assert.equal(out.bassPitchClass??null,c.bassPitchClass??null,app);
     assert.deepEqual(out.extensions?.harmonia?.fingered,record,app);
     // No slash bass or added voice: only the two fingered notes sound.
     assert.deepEqual(soundingAt(h,out),[64,67],app);
@@ -883,6 +889,7 @@ test('a Cube move drops the fingering in the next revision and Circle of Fifths 
   const root=firstChord(cube.call('export')).rootPitchClass;
   const S=cube.w.__CUBEDANCE_STUDIO__;
   S.selectArrangementStep('A',0,{audition:false});
+  cube.click('#transformScopeSwitch [data-tscope="chord"]');
   assert.notEqual(S.requestSemitoneTransform(2,{forceImmediate:true})?.ok,false);
   await settle();
   const moved=firstChord(cube.call('export'));
@@ -935,6 +942,74 @@ test('a Tonnetz transpose leaves the fingering in place',async()=>{
   h.w.document.querySelector('[data-td-shift="2"]').click();
   await settle();
   assert.deepEqual(fingeredOut(h),record);
+});
+
+for (const [label,midis] of [['two-string',[64,67]],['inverted',[52,60,64,67]]]) test(`tonnetz sounds a ${label} fingered chord with no added bass`,async()=>{
+  const {doc,record}=await fingeredC(midis);
+  const h=await receive('tonnetz',doc);
+  const heard=[];
+  h.w.__TONNETZ_AUDITION_CAPTURE__=sorted=>heard.push(sorted);
+  h.w.dispatchEvent(new h.w.Event('click'));
+  const [c]=h.call('chords');
+  h.call('auditionChord',{id:c.id});
+  await new Promise(r=>setTimeout(r,60));
+  assert.deepEqual(JSON.parse(JSON.stringify(uniqSorted(heard.flat()))),record.midis,'audition');
+  heard.length=0;
+  h.click('#playProgBtn');
+  await new Promise(r=>setTimeout(r,60));
+  h.call('stop');
+  assert.ok(heard.length>0);
+  assert.deepEqual(JSON.parse(JSON.stringify(heard[0])),record.midis,'playback');
+  // A pedal bass the player turned on still sounds under it.
+  const pedal=await receive('tonnetz',doc), got=[];
+  pedal.w.__TONNETZ_AUDITION_CAPTURE__=sorted=>got.push(sorted);
+  pedal.w.dispatchEvent(new pedal.w.Event('click'));
+  const sel=pedal.w.document.getElementById('pedalBassSelect'); sel.value='7'; sel.dispatchEvent(new pedal.w.Event('change',{bubbles:true}));
+  got.length=0;
+  pedal.call('auditionChord',{id:pedal.call('chords')[0].id});
+  await new Promise(r=>setTimeout(r,60));
+  assert.deepEqual(JSON.parse(JSON.stringify(uniqSorted(got.flat()))),[43,...record.midis],'pedal');
+});
+
+test('a Cube reduction change keeps an inverted fingering',async()=>{
+  const {doc,record}=await fingeredC([52,60,64,67]);
+  const cube=await receive('cube',doc), S=cube.w.__CUBEDANCE_STUDIO__;
+  assert.deepEqual(fingeredOut(cube),record);
+  S.selectArrangementStep('A',0,{audition:false});
+  const sel=cube.w.document.getElementById('selReductionChoice');
+  const current=S.getStateSnapshot().sections.A[0].vertexId;
+  assert.ok(current);
+  const other=S.GRAPH.vertices.find(v=>v.id!==current).id;
+  sel.append(Object.assign(cube.w.document.createElement('option'),{value:other,textContent:other}));
+  sel.value=other;
+  sel.dispatchEvent(new cube.w.Event('change'));
+  await settle();
+  assert.deepEqual(fingeredOut(cube),record);
+  assert.deepEqual(cube.call('chords')[0].midi,record.midis);
+  assert.equal(cube.w.document.querySelectorAll('.host-fingered').length,1);
+});
+
+test('a Cube section shift keeps the fingering, like a transpose',async()=>{
+  const {doc,record}=await fingeredShared();
+  const cube=await receive('cube',doc), S=cube.w.__CUBEDANCE_STUDIO__;
+  S.selectArrangementStep('A',0,{audition:false});
+  cube.click('#transformScopeSwitch [data-tscope="section"]');
+  assert.notEqual(S.requestSemitoneTransform(2,{forceImmediate:true})?.ok,false);
+  await settle();
+  assert.deepEqual(fingeredOut(cube),record);
+  // Through the preview too.
+  cube.click('#btnPreviewFirstToggle');
+  assert.equal(S.requestSemitoneTransform(3)?.preview,true);
+  assert.equal(S.applyPendingPreview(),true);
+  await settle();
+  assert.deepEqual(fingeredOut(cube),record);
+  // A single-chord shift is a new chord and drops it.
+  cube.click('#btnPreviewFirstToggle');
+  cube.click('#transformScopeSwitch [data-tscope="chord"]');
+  S.selectArrangementStep('A',0,{audition:false});
+  S.requestSemitoneTransform(2,{forceImmediate:true});
+  await settle();
+  assert.equal(fingeredOut(cube),undefined);
 });
 
 test('patterns play over fingered notes',async()=>{

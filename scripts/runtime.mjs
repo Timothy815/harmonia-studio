@@ -174,6 +174,10 @@ export function runtime(app) {
     // A chord fingered in Circle of Fifths sounds exactly its fingered notes on every path.
     insert('  function resolveStepSoundingMidi(step, context = {}) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
     insert('  function pushUndo() {','    hostArmFingerCheck();');
+    // A section semitone shift is a transpose, so it keeps fingerings (immediate and through the preview).
+    replace('    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);',"    hostNoteTranspose(state.transformScope === 'section');\n    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);");
+    replace('      state.pendingPreview = {\n        label,\n        secKey,',"      state.pendingPreview = {\n        label,\n        hostSectionShift: state.transformScope === 'section',\n        secKey,");
+    replace('    const pv = state.pendingPreview;\n    pushUndo();','    const pv = state.pendingPreview;\n    hostNoteTranspose(pv.hostSectionShift);\n    pushUndo();');
     // A fingered chord lives on its step, so native saves and undo snapshots keep it.
     replace('      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null\n    };',
       '      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null,\n      ...(opts.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(opts.hostFingered)) } : {})\n    };');
@@ -279,6 +283,9 @@ export function runtime(app) {
     insert('  function resolveStepSoundingMidi(step, prevMidi = null, stepIdx = -1) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
     replace('        ...(s.geometryInferred ? { geometryInferred: true } : {})\n      };','        ...(s.geometryInferred ? { geometryInferred: true } : {}),\n        ...(s.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(s.hostFingered)) } : {})\n      };');
     replace('      pill.appendChild(lbl);','      pill.appendChild(lbl);\n      if (step.hostFingered) pill.appendChild(hostFingeredTag());');
+    // A fingered chord exports the chord it names (pitch classes and bass), not the set its fingering happens to sound.
+    replace('            const bassPc = baseMidi.length ? mod12(baseMidi[0]) : step.root;','            const bassPc = step.hostFingered ? mod12(hostStepBass(step)) : (baseMidi.length ? mod12(baseMidi[0]) : step.root);');
+    replace('              pitchClasses: [...new Set(baseMidi.map(mod12))],','              pitchClasses: step.hostFingered ? [...new Set(hostStepPcs(step).map(mod12))] : [...new Set(baseMidi.map(mod12))],');
     insert('    state.progression.push(first);','    reorderOwnedSteps(state.progression);');
     insert('          state.progression.splice(idx, 0, moved);','          reorderOwnedSteps(state.progression);');
     insert('      const clearLit = (s) => {','        const original = cloneStep(s);');

@@ -18,25 +18,26 @@
     return lists.flat();
   }
   let hostFingerGen=0;
-  function hostFingeredTag() {
-    return Object.assign(document.createElement('span'),{className:'host-fingered',textContent:'Fingered',
-      title:'Fingered in Circle of Fifths: plays exactly its fingered notes'});
-  }
-  document.head.appendChild(Object.assign(document.createElement('style'),{textContent:
-    '.host-fingered{font-size:9px;letter-spacing:.04em;padding:0 4px;margin-left:4px;border:1px solid currentColor;border-radius:3px;opacity:.75}'}));
+  const hostFingeredTag=()=>Harmonia.fingering.tag(document);
   const mod12h=n=>((Math.round(n)%12)+12)%12;
-  // The chord a step names: changing any part of it is a new chord, so the fingering is checked.
-  const hostChordIdentity=step=>JSON.stringify([step.vertexId??null,step.rootPitchClass??null,step.quality??null,
-    [...(step.pitchClasses||[])].map(mod12h).sort((a,b)=>a-b),step.bassPitchClass??null]);
   function hostStepPcs(step) {
     if (Array.isArray(step.pitchClasses) && step.pitchClasses.length) return step.pitchClasses;
-    const v=step.vertexId && GRAPH.byId.get?.(step.vertexId);
+    const v=step.vertexId && GRAPH.byId[step.vertexId];
     return v?.pcs || [step.rootPitchClass??0];
   }
   const hostStepBass=step=>Number.isInteger(step.bassPitchClass) ? step.bassPitchClass : (step.rootPitchClass??hostStepPcs(step)[0]);
+  // The chord a step is: its pitch-class set and bass. A new reduction view or spelling of the same notes is the same chord.
+  const hostChordIdentity=step=>JSON.stringify([[...new Set(hostStepPcs(step).map(mod12h))].sort((a,b)=>a-b),mod12h(hostStepBass(step))]);
+  // A section semitone shift is a transpose: it keeps the fingering (Task 7 moves it with the chord).
+  let hostFingerTranspose=false;
+  const hostNoteTranspose=section=>{ hostFingerTranspose=!!section; };
   // Every Cube edit pushes an undo snapshot first; once the edit has run, a chord that changed loses
   // a fingering that no longer fits it. Undo restores the snapshot, fingering included.
+  // The check runs on a microtask, so a synchronous read straight after an edit still sees the old
+  // fingering; the workspace bridge reads asynchronously (leave is async), so sync sees the checked result.
   function hostArmFingerCheck() {
+    const transpose=hostFingerTranspose;
+    hostFingerTranspose=false;
     const before=new Map(hostSteps().filter(s=>s.hostFingered).map(s=>[s.id,{json:JSON.stringify(s.hostFingered),key:hostChordIdentity(s)}]));
     if (!before.size) return;
     const gen=hostFingerGen;
@@ -48,7 +49,7 @@
         if (!was) continue;
         // An edit that rebuilds a step carries its fingering over by id.
         if (!step.hostFingered) { step.hostFingered=JSON.parse(was.json); changed=true; }
-        if (hostChordIdentity(step)===was.key) continue;
+        if (transpose || hostChordIdentity(step)===was.key) continue;
         if (Harmonia.fingering.sameChord(step.hostFingered,hostStepPcs(step),hostStepBass(step))) continue;
         delete step.hostFingered;
         changed=true;

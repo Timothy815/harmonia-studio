@@ -38,5 +38,12 @@
     }
     return out;
   }
-  H.fingering = {chordKey, sameChord, attach, collect};
+  // The small plain-text label each editor shows beside a fingered chord in its progression list.
+  function tag(doc = globalThis.document) {
+    if (!doc.getElementById('host-fingered-style')) doc.head.appendChild(Object.assign(doc.createElement('style'), {id: 'host-fingered-style',
+      textContent: '.host-fingered{font-size:9px;letter-spacing:.04em;padding:0 4px;margin-left:4px;border:1px solid currentColor;border-radius:3px;opacity:.75}'}));
+    return Object.assign(doc.createElement('span'), {className: 'host-fingered', textContent: 'Fingered',
+      title: 'Fingered in Circle of Fifths: plays exactly its fingered notes'});
+  }
+  H.fingering = {chordKey, sameChord, attach, collect, tag};
 })();
