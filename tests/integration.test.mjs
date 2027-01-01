@@ -1238,3 +1238,41 @@ test('tonnetz keeps a fingering in a 4th section through Circle of Fifths and ba
   assert.deepEqual(s.midis,midis);
   assert.equal(back.call('export').chords.find(c=>c.startTick===last.startTick).extensions?.harmonia?.fingered?.midis.join(),midis.join());
 });
+
+// A Circle of Fifths chord keeps its shared id when chords are deleted or inserted, so its pattern stays with it.
+test('fifths chord ids follow the chord, not its position',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const P=h.w.Harmonia.patterns;
+  const click=sel=>h.w.document.querySelector(sel).dispatchEvent(new h.w.MouseEvent('click',{bubbles:true}));
+  const symbols=()=>h.call('chords').map(c=>c.symbol);
+  const [c1,c2]=h.call('chords');
+  assert.deepEqual(symbols(),['C','G','Am','F']);
+  h.call('setPatterns',{byChord:{[c2.id]:P.preset('arp-up')},swing:0});
+  // Delete chord 1: the pattern is still on G.
+  click('.del-btn[data-idx="0"]');
+  await settle();
+  assert.deepEqual(symbols(),['G','Am','F']);
+  const after=h.call('chords');
+  assert.equal(after[0].id,c2.id);
+  assert.ok(!after.some(c=>c.id===c1.id));
+  const notesAt=c=>h.w.buildTimelineEvents().filter(e=>e.kind==='note' && e.tick>=c.startTick && e.tick<c.startTick+c.durationTicks).length;
+  const patterned=P.renderChord({...after[0],startTick:0},P.preset('arp-up'),0).length;
+  assert.equal(notesAt(after[0]),patterned);
+  assert.notEqual(notesAt(after[1]),patterned);
+  // Insert a chord before G: every chord keeps its id and the new one gets its own.
+  click('.dup-btn[data-idx="0"]');
+  await settle();
+  const ids=h.call('chords').map(c=>c.id);
+  assert.equal(ids.length,4);
+  assert.equal(new Set(ids).size,4);
+  assert.equal(ids[0],c2.id);
+  assert.deepEqual(ids.slice(2),after.slice(1).map(c=>c.id));
+  // The ids are saved with the slots and survive a native reload.
+  const saved=JSON.parse(JSON.stringify(h.call('snapshot')));
+  assert.deepEqual(Object.values(saved.sections).flat().map(s=>s.exchangeId),ids);
+  const fresh=await open('fifths');
+  fresh.call('activate');
+  fresh.call('importHarmony',{text:JSON.stringify(saved)});
+  assert.deepEqual(fresh.call('chords').map(c=>c.id),ids);
+});

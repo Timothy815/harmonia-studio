@@ -123,17 +123,23 @@
   function hostMarkKeyboard(slot,keyboard) {
     if (keyboard) slot.hostKeyboardFrets=JSON.stringify(slot.frets); else delete slot.hostKeyboardFrets;
   }
-  // A chord's shared id is the one the export writes: the slot's exchange id made unique, or ch_N, as the
-  // standalone exchange builder numbers them. The drawer keys patterns by it, so a pattern set here reaches
-  // the shared head and the other editors.
+  // A chord's shared id is the one the export writes: its exchange id, else ch_N. The first time a chord
+  // is given an id it is saved on the slot, so the id (and the drawer pattern keyed by it) stays with the
+  // chord when chords before it are deleted, inserted or moved, and the native save carries it. An id is
+  // never reused: a new one skips every id already on the timeline.
   function hostChordIds() {
+    const placements=CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements;
+    const valid=slot=>typeof slot?.exchangeId==='string' && slot.exchangeId.trim() ? slot.exchangeId.trim() : null;
     const ids=new Map(), used=new Set();
-    CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements.forEach((cp,i)=>{
-      const raw=typeof cp.slot?.exchangeId==='string' && cp.slot.exchangeId.trim() ? cp.slot.exchangeId.trim() : `ch_${i+1}`;
+    for (const cp of placements) { const id=valid(cp.slot); if (id && !used.has(id) && !ids.has(cp.slot)) { used.add(id); ids.set(cp.slot,id); } }
+    placements.forEach((cp,i)=>{
+      if (ids.has(cp.slot)) return;
+      const raw=valid(cp.slot) || `ch_${i+1}`;
       let id=raw, n=2;
       while (used.has(id)) id=`${raw}_${n++}`;
       used.add(id);
-      if (!ids.has(cp.slot)) ids.set(cp.slot,id);
+      ids.set(cp.slot,id);
+      if (cp.slot) cp.slot.exchangeId=id;
     });
     return ids;
   }
