@@ -256,3 +256,21 @@ test('section names round-trip through fifths',async()=>{
   load(copy,fifths.call('snapshot'));
   assert.deepEqual(copy.call('export').sections.map(s=>s.name),names);
 });
+
+// A fingered chord (Task 6) lives on its step, so the native snapshot carries it and plays it exactly.
+for(const app of ['cube','tonnetz']) test(app+' native snapshot keeps a fingered chord',async()=>{
+  const doc=Harmonia.cube.reference();
+  const first=doc.chords.slice().sort((a,b)=>a.startTick-b.startTick)[0];
+  const midis=[...first.resolvedMidiNotes].sort((a,b)=>a-b).slice(0,2);
+  const fingered={v:1,midis,frets:null,key:'fixture'};
+  first.extensions={...first.extensions,harmonia:{...first.extensions?.harmonia,fingered}};
+  const source=await open(app);
+  load(source,doc);
+  const snap=source.call('snapshot');
+  const target=await open(app);
+  load(target,snap);
+  const out=target.call('export').chords.find(c=>c.startTick===first.startTick);
+  assert.deepEqual(out.extensions?.harmonia?.fingered,fingered);
+  assert.deepEqual(out.resolvedMidiNotes,midis);
+  assert.deepEqual(target.call('chords').find(c=>c.startTick===first.startTick).midi,midis);
+});

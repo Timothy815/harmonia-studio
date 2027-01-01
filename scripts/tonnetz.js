@@ -63,6 +63,8 @@
   // A slash chord's bass is part of its voicing, so every editor and export sounds it the same way.
   function slashVoicing(step, notes) {
     const bass=step?.bassPc;
+    // A fingered chord sounds exactly its fingered notes.
+    if (step?.hostFingered) return notes;
     // As-played chords own their notes; leave them exactly as played.
     if (bass===null || bass===undefined || !notes?.length || ownedNotes(step).length>0 || mod12(bass)===mod12(step.root)) return notes;
     const low=Math.min(...notes);
@@ -71,7 +73,7 @@
     while (b>=low) b-=12;
     return [b,...notes];
   }
-  const hostedPattern=step=>step && hostPatterns?.enabled && hostPatterns.byChord[step.id] && ownedNotes(step).length===0 ? hostPatterns.byChord[step.id] : null;
+  const hostedPattern=step=>step && hostPatterns?.enabled && hostPatterns.byChord[step.id] && (step.hostFingered || ownedNotes(step).length===0) ? hostPatterns.byChord[step.id] : null;
   function renderHosted(step, notes, startTick, durationTicks) {
     const sorted=[...new Set(notes)].sort((a,b)=>a-b);
     return Harmonia.patterns.renderChord({startTick:0,durationTicks,midi:sorted},hostedPattern(step),hostPatterns.swing)
@@ -92,6 +94,34 @@
     if (pedal!==null && pedal!==Math.min(...voiced))
       out.push({offsetBeats:0,durBeats:beats,notes:[pedal],vel:90,hosted:true});
     return out;
+  }
+  // A chord fingered in Circle of Fifths plays exactly its fingered notes (site/shell/fingering.js).
+  // Receiving never drops one; only a transform that changes the chord does (hostCheckFingered).
+  function hostFingeredTag() {
+    return Object.assign(document.createElement('span'),{className:'host-fingered',textContent:'Fingered',
+      title:'Fingered in Circle of Fifths: plays exactly its fingered notes'});
+  }
+  document.head.appendChild(Object.assign(document.createElement('style'),{textContent:
+    '.host-fingered{font-size:9px;letter-spacing:.04em;padding:0 4px;margin-left:4px;border:1px solid currentColor;border-radius:3px;opacity:.75}'}));
+  const hostSteps=()=>['A','B','C'].flatMap(k=>state.sections[k]||[]);
+  const hostChordIdentity=step=>JSON.stringify([step.root??null,step.quality??null,step.bassPc??null,
+    Array.isArray(step.customNodes)?step.customNodes.map(n=>n?.pc??n):null]);
+  function hostStepPcs(step) {
+    try { return chordPcs(step.root,step.quality); } catch (_) { return [step.root]; }
+  }
+  // Transforms rebuild their steps, so the fingering is carried by step id. A chord whose harmony changed
+  // keeps it only if it is still that chord; a transpose (check false) always keeps it.
+  function hostCheckFingered(before, after, check=true) {
+    const was=new Map((before||[]).filter(s=>s?.id && s.hostFingered).map(s=>[s.id,s]));
+    if (!was.size) return;
+    for (const step of after||[]) {
+      const old=step?.id && was.get(step.id);
+      if (!old) continue;
+      if (!step.hostFingered) step.hostFingered=JSON.parse(JSON.stringify(old.hostFingered));
+      if (!check || hostChordIdentity(old)===hostChordIdentity(step)) continue;
+      const bass=Number.isInteger(step.bassPc) ? step.bassPc : step.root;
+      if (!Harmonia.fingering.sameChord(step.hostFingered,hostStepPcs(step),bass)) delete step.hostFingered;
+    }
   }
   let requestedTone=false;
   const editor = {
@@ -119,7 +149,7 @@
         const sorted=[...notes].sort((a,b)=>a-b);
         if (!sorted.length) continue;
         out.push({id:ensureStepId(step),startTick:start,durationTicks:dur,midi:[...new Set(sorted)],
-          asPlayed:ownedNotes(step).length>0,style:state.groove,
+          asPlayed:ownedNotes(step).length>0 && !step.hostFingered,style:state.groove,
           symbol:String((typeof formatStepSymbol==='function'?formatStepSymbol(step):step.symbol)||'')});
       }
       return out;
@@ -138,6 +168,22 @@
       throw Error('Unknown chord');
     },
     load:text=>editor.commit(editor.parse(text)),
+    fingerings:()=>editor.chords().flatMap(c=>{
+      const step=hostSteps().find(s=>s.id===c.id);
+      return step?.hostFingered ? [{startTick:c.startTick,fingered:step.hostFingered}] : [];
+    }),
+    receiveFingerings(map) {
+      if (!map?.size) return;
+      let cursor=0;
+      for (const step of hostSteps()) {
+        const dur=Math.max(1,Math.round(Number.isFinite(step.durationTicks)&&step.durationTicks>0?step.durationTicks:(step.beats||2)*TonnetzFileExchange.PPQ));
+        const start=Number.isFinite(step.startTick)?step.startTick:cursor;
+        cursor=start+dur;
+        const f=map.get(start);
+        if (f) step.hostFingered={...f,midis:[...f.midis],frets:f.frets?[...f.frets]:null};
+      }
+      updateProgressionUI();
+    },
     stop() {
       clearTimeout(earPlayTimer);
       stopProgressionPlayback();

@@ -765,3 +765,191 @@ test('under a capo the shared progression carries the sounding chord',async()=>{
   assert.equal(music(x),head);
   assert.equal(shared(x).chords[0].extensions.harmonia.fingered.key,record.key);
 });
+
+// Cube Dance and Tonnetz hold a chord fingered in Circle of Fifths exactly (Task 6).
+const firstChord=doc=>doc.chords.slice().sort((a,b)=>a.startTick-b.startTick)[0];
+const uniqSorted=a=>[...new Set(a)].sort((x,y)=>x-y);
+const soundingAt=(h,c)=>uniqSorted(h.call('export').noteEvents.filter(n=>n.startTick>=c.startTick && n.startTick<c.startTick+c.durationTicks).map(n=>n.midi));
+const settle=()=>new Promise(r=>setTimeout(r,0));
+// Chord 1 fingered on the Circle of Fifths fretboard, and the shared progression that carries it.
+async function fingeredShared() {
+  const f=await open('fifths');
+  f.call('activate');
+  const before=Object.values(JSON.parse(JSON.stringify(f.call('snapshot'))).sections).flat()[0];
+  const fret=async(s,n)=>{
+    f.w.document.querySelector(`#fretboardSvg .fret-hit[data-s="${s}"][data-f="${n}"]`).dispatchEvent(new f.w.MouseEvent('click',{bubbles:true}));
+    await settle();
+  };
+  const low=before.frets.findIndex(x=>x!==null);
+  await fret(low,before.frets[low]);
+  await fret(5,before.frets[5]===8?7:8);
+  const doc=Harmonia.harmonySync.progression(f.call('export'));
+  const record=firstChord(doc).extensions.harmonia.fingered;
+  assert.ok(record);
+  return {f,doc,record};
+}
+async function receive(app,doc) {
+  const h=await open(app);
+  h.call('activate');
+  h.call('importHarmony',{text:JSON.stringify(doc)});
+  return h;
+}
+const fingeredOut=h=>firstChord(h.call('export')).extensions?.harmonia?.fingered;
+
+for (const app of ['cube','tonnetz']) test(`${app} plays fingered midis exactly`,async()=>{
+  const {doc,record}=await fingeredShared();
+  const h=await receive(app,doc);
+  const check=label=>{
+    const [c]=h.call('chords');
+    assert.deepEqual(c.midi,record.midis,label);
+    assert.equal(c.asPlayed,false,label);
+    const out=firstChord(h.call('export'));
+    assert.deepEqual(out.extensions?.harmonia?.fingered,record,label);
+    assert.deepEqual(out.resolvedMidiNotes,record.midis,label);
+    assert.deepEqual(soundingAt(h,out),record.midis,label);
+  };
+  check('received');
+  // The editor's own voicing and inversion controls leave a fingered chord alone.
+  if (app==='tonnetz') {
+    const sel=h.w.document.getElementById('voicingSelect');
+    for (const v of ['inv1','drop2','spread']) {
+      sel.value=v;
+      sel.dispatchEvent(new h.w.Event('change'));
+      check('voicing '+v);
+    }
+  } else {
+    const S=h.w.__CUBEDANCE_STUDIO__;
+    S.selectArrangementStep('A',0,{audition:false});
+    S.returnSelectedStepToAutoVoicing();
+    await settle();
+    check('auto voicing');
+    const sel=h.w.document.getElementById('selVoicing');
+    sel.value=[...sel.options].map(o=>o.value).find(v=>v!==sel.value);
+    sel.dispatchEvent(new h.w.Event('change'));
+    await settle();
+    check('voicing mode');
+  }
+  // It lives on the step, so a native snapshot keeps it.
+  const copy=await receive(app,h.call('snapshot'));
+  assert.deepEqual(fingeredOut(copy),record);
+  assert.deepEqual(copy.call('chords')[0].midi,record.midis);
+});
+
+test('a two-string C stays C and plays only its fingered notes',async()=>{
+  const f=await open('fifths');
+  f.call('activate');
+  const doc=Harmonia.harmonySync.progression(f.call('export'));
+  const c=firstChord(doc);
+  assert.equal(c.rootPitchClass,0);
+  const record={v:1,midis:[64,67],frets:null,key:f.w.Harmonia.fingering.chordKey([0,4,7],4)};
+  c.extensions={...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}};
+  c.resolvedMidiNotes=[64,67];
+  for (const app of ['cube','tonnetz']) {
+    const h=await receive(app,doc);
+    const [got]=h.call('chords');
+    // The chord is still C; with E as its lowest note Tonnetz spells it C/E.
+    assert.match(got.symbol,/^C(\/E)?$/,app);
+    assert.deepEqual(got.midi,[64,67],app);
+    const out=firstChord(h.call('export'));
+    assert.equal(out.rootPitchClass,0,app);
+    assert.deepEqual(out.extensions?.harmonia?.fingered,record,app);
+    // No slash bass or added voice: only the two fingered notes sound.
+    assert.deepEqual(soundingAt(h,out),[64,67],app);
+  }
+});
+
+test('fingered chord shows the Fingered tag',async()=>{
+  const {doc}=await fingeredShared();
+  for (const [app,list] of [['cube','#arrTrack'],['tonnetz','#progStrip']]) {
+    const h=await receive(app,doc);
+    const tags=[...h.w.document.querySelectorAll(list+' .host-fingered')];
+    assert.equal(tags.length,1,app);
+    assert.equal(tags[0].textContent,'Fingered',app);
+    assert.doesNotMatch(tags[0].closest('div').textContent,/\p{Extended_Pictographic}/u,app);
+  }
+});
+
+test('a Cube move drops the fingering in the next revision and Circle of Fifths shows the new chord unfingered',async()=>{
+  const m=new Map(), storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v))};
+  const sync=Harmonia.harmonySync.create({storage});
+  const via=h=>async(op,payload)=>h.call(op,payload);
+  const {f,record}=await fingeredShared();
+  const first=await sync.leave('fifths',via(f));
+  assert.equal(first.published,true);
+  const cube=await open('cube');
+  cube.call('activate');
+  await sync.enter('cube',via(cube));
+  assert.deepEqual(fingeredOut(cube),record);
+  const root=firstChord(cube.call('export')).rootPitchClass;
+  const S=cube.w.__CUBEDANCE_STUDIO__;
+  S.selectArrangementStep('A',0,{audition:false});
+  assert.notEqual(S.requestSemitoneTransform(2,{forceImmediate:true})?.ok,false);
+  await settle();
+  const moved=firstChord(cube.call('export'));
+  assert.equal(moved.rootPitchClass,(root+2)%12);
+  assert.equal(moved.extensions?.harmonia?.fingered,undefined);
+  assert.equal(cube.w.document.querySelectorAll('.host-fingered').length,0);
+  const next=await sync.leave('cube',via(cube));
+  assert.deepEqual(next,{published:true,revision:first.revision+1});
+  assert.equal((await sync.enter('fifths',via(f))).loaded,'mse');
+  const slot=Object.values(JSON.parse(JSON.stringify(f.call('snapshot'))).sections).flat()[0];
+  // Unfingered, so Circle of Fifths holds the shared chord's notes as a host voicing it may re-voice.
+  assert.equal(slot.customVoicing,false);
+  assert.equal(slot.hostVoiced,true);
+  assert.deepEqual(slot.midis,moved.resolvedMidiNotes);
+  assert.notDeepEqual(slot.midis,record.midis);
+  assert.equal(fingeredOut(f),undefined);
+});
+
+test('undo restores the fingering',async()=>{
+  const {doc,record}=await fingeredShared();
+  const cube=await receive('cube',doc), S=cube.w.__CUBEDANCE_STUDIO__;
+  S.selectArrangementStep('A',0,{audition:false});
+  S.requestSemitoneTransform(2,{forceImmediate:true});
+  await settle();
+  assert.equal(fingeredOut(cube),undefined);
+  S.undo();
+  await settle();
+  assert.deepEqual(fingeredOut(cube),record);
+  assert.deepEqual(cube.call('chords')[0].midi,record.midis);
+  assert.equal(cube.w.document.querySelectorAll('.host-fingered').length,1);
+  S.redo();
+  await settle();
+  assert.equal(fingeredOut(cube),undefined);
+  const tonnetz=await receive('tonnetz',doc);
+  tonnetz.w.document.querySelector('#progStrip .prog-pill').click();
+  tonnetz.w.document.querySelector('[data-td-op="P"]').click();
+  await settle();
+  assert.equal(fingeredOut(tonnetz),undefined);
+  tonnetz.w.document.getElementById('undoProgBtn').click();
+  await settle();
+  assert.deepEqual(fingeredOut(tonnetz),record);
+  assert.deepEqual(tonnetz.call('chords')[0].midi,record.midis);
+  assert.equal(tonnetz.w.document.querySelectorAll('#progStrip .host-fingered').length,1);
+});
+
+test('a Tonnetz transpose leaves the fingering in place',async()=>{
+  const {doc,record}=await fingeredShared();
+  const h=await receive('tonnetz',doc);
+  h.w.document.getElementById('scopeSectionBtn').click();
+  h.w.document.querySelector('[data-td-shift="2"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),record);
+});
+
+test('patterns play over fingered notes',async()=>{
+  const {doc,record}=await fingeredShared();
+  for (const app of ['cube','tonnetz']) {
+    const h=await receive(app,doc);
+    const [c]=h.call('chords');
+    const P=h.w.Harmonia.patterns;
+    h.call('setPatterns',{byChord:{[c.id]:P.preset('arp-up')},swing:0});
+    const rendered=P.renderChord({...c,startTick:0},P.preset('arp-up'),0);
+    assert.ok(rendered.length>0,app);
+    assert.ok(rendered.every(e=>record.midis.includes(e.midi)),app);
+    const out=firstChord(h.call('export'));
+    const played=soundingAt(h,out);
+    assert.ok(played.length>0 && played.every(m=>record.midis.includes(m)),app+' '+played);
+    assert.deepEqual(out.extensions?.harmonia?.fingered,record,app);
+  }
+});

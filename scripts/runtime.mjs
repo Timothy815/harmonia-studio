@@ -138,7 +138,7 @@ export function runtime(app) {
     replace("    state.arpMode = s.arpMode || 'block';","    state.arpMode = ({up:'arpUp',down:'arpDown'})[s.arpMode] || s.arpMode || 'block';");
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
     // Hosted chord patterns replace the block/arp voicing, so playback and export render the same events.
-    insert('      // Materialize authored chord voicing events with stable unique IDs',`      const hostedPattern = isPerf && !step.preserveImportedEvents && hostPatterns?.enabled && hostPatterns.byChord[step.id];
+    insert('      // Materialize authored chord voicing events with stable unique IDs',`      const hostedPattern = isPerf && (!step.preserveImportedEvents || step.hostFingered) && hostPatterns?.enabled && hostPatterns.byChord[step.id];
       const hostedIds = [];
       if (hostedPattern) {
         Harmonia.patterns.renderChord({startTick: relStart, durationTicks: durTicks, midi: chordMidi}, hostedPattern, hostPatterns.swing).forEach((r, i) => {
@@ -171,6 +171,16 @@ export function runtime(app) {
       "      if (!hostedAudition(step.id)) AudioEngine.playChord(resolved.midi, Math.max(0.3, Math.min(3.5, exactDur)), state.arpMode, 0.8);");
     replace("() => AudioEngine.playChord(state.currentMidi, 1.25, state.arpMode, 0.8));",
       "() => { if (!hostedAudition(state.currentStepId)) AudioEngine.playChord(state.currentMidi, 1.25, state.arpMode, 0.8); });");
+    // A chord fingered in Circle of Fifths sounds exactly its fingered notes on every path.
+    insert('  function resolveStepSoundingMidi(step, context = {}) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
+    insert('  function pushUndo() {','    hostArmFingerCheck();');
+    // A fingered chord lives on its step, so native saves and undo snapshots keep it.
+    replace('      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null\n    };',
+      '      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null,\n      ...(opts.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(opts.hostFingered)) } : {})\n    };');
+    // Voicing controls cannot reshape a fingered chord.
+    insert("  function returnSelectedStepToAutoVoicing() {\n    const step = getSelectedStep();\n    if (!step) { showToast('Select an arrangement chord first'); return false; }",
+      "    if (step.hostFingered) { showToast('A fingered chord keeps its fingered notes'); return false; }");
+    replace('      chip.append(idxEl, lbl, durBtn);','      chip.append(idxEl, lbl, durBtn);\n      if (step.hostFingered) chip.appendChild(hostFingeredTag());');
   } else {
     replace("'tonnetz_composer_songs_v1'","'harmonia.tonnetz.songs.v1'");
     // The standalone instrument handler calls an undefined function and never switches.
@@ -263,7 +273,12 @@ export function runtime(app) {
     insert('pushHistory(`Clear ${SECTION_NAMES[state.activeSection]}`);','    removeOwnedNotes(state.progression);');
     replace('      applyPerformanceTransformForSteps(oSlice, nSlice, effPerfOpts);\n    }',
       '      applyPerformanceTransformForSteps(oSlice, nSlice, effPerfOpts);\n      syncOwnedPitches(oSlice,nSlice);\n    } else syncOwnedPitches(prevSteps,committed);');
-    insert('    const committed = newSteps.map(cloneStep);','    syncOwnedPitches(origSnap,committed);');
+    // A transform that changes a fingered chord drops the fingering; a transpose keeps it (the fingering moves with it later).
+    insert('    } else syncOwnedPitches(prevSteps,committed);','    hostCheckFingered(prevSteps, committed, !(effPerfOpts && !effPerfOpts.op && effPerfOpts.shift));');
+    insert('    const committed = newSteps.map(cloneStep);','    syncOwnedPitches(origSnap,committed);\n    hostCheckFingered(origSnap,committed);');
+    insert('  function resolveStepSoundingMidi(step, prevMidi = null, stepIdx = -1) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
+    replace('        ...(s.geometryInferred ? { geometryInferred: true } : {})\n      };','        ...(s.geometryInferred ? { geometryInferred: true } : {}),\n        ...(s.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(s.hostFingered)) } : {})\n      };');
+    replace('      pill.appendChild(lbl);','      pill.appendChild(lbl);\n      if (step.hostFingered) pill.appendChild(hostFingeredTag());');
     insert('    state.progression.push(first);','    reorderOwnedSteps(state.progression);');
     insert('          state.progression.splice(idx, 0, moved);','          reorderOwnedSteps(state.progression);');
     insert('      const clearLit = (s) => {','        const original = cloneStep(s);');
