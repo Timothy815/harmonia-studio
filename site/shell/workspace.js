@@ -37,7 +37,7 @@
     clearTimeout(flushTimer);
     flushTimer=setTimeout(flush,400);
   }});
-  const chordsFrom=mse=>(mse?.chords||[]).map(c=>({id:c.id,startTick:c.startTick,asPlayed:!!c.asPlayed}));
+  const chordsFrom=mse=>(mse?.chords||[]).map(c=>({id:c.id,cid:Harmonia.chordIds.of(c),startTick:c.startTick,asPlayed:!!c.asPlayed}));
   // An editor without a capo carries the head's, even 0, so a Cube or Tonnetz edit does not drop it
   // and a track capo of its own does not become the shared one.
   const carryCapo=mse=>{const head=Harmonia.sync?.head();

@@ -116,6 +116,8 @@
     return (list||[]).filter(e=>e.trackId!==CHORD_TRACK).concat(rows.map((r,i)=>({id:'hc_'+i,trackId:CHORD_TRACK,chordId:r.cid,
       startTick:r.startTick,durationTicks:r.durationTicks,midi:r.midi,velocity:r.velocity,channel:0,role:'harmony',origin:'pattern'})));
   }
+  // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js).
+  const hostCids=Harmonia.chordIds.track();
   const editor = {
     id:'tab', version:'3.3.0',
     title:()=>state.title, playing:()=>playback.playing,
@@ -141,7 +143,7 @@
       mse.chords=mse.chords.map(c=>links.has(c.id)?{...c,noteEventIds:links.get(c.id)}:c);
       mse.noteEvents=[...(mse.noteEvents||[]).filter(n=>!n.chordId),...notes];
       // The capo is shared; the chord part already sounds the records, so it shifts nothing.
-      return Harmonia.fingering.withCapo(mse,state.capo);
+      return hostCids.stamp(Harmonia.fingering.withCapo(mse,state.capo));
     },
     // Each fingered chord's record, as it arrived: a shape re-fingered under the capo is display only.
     fingerings:()=>[...Harmonia.fingering.collect(hostProgression)].map(([startTick,fingered])=>({startTick,fingered})),
@@ -160,6 +162,7 @@
         const {hostShared,...native}=doc;
         if (!tryRestoreFromJson(JSON.stringify(native))) throw Error('tab declined snapshot');
         hostProgression=hostShared||null;
+        hostCids.remember(hostProgression);
         renderPart();
         return;
       }
@@ -175,6 +178,7 @@
       if (!result.ok) throw Error(result.error || 'tab declined import');
       state.capo=Harmonia.fingering.capoOf(doc);
       hostProgression=deepClone(doc);
+      hostCids.remember(doc);
       const imported=chordTrack();
       imported.name='Chords (linked)';
       state.tracks=[imported,...owned];

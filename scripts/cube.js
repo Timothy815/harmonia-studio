@@ -62,11 +62,13 @@
     });
   }
   var hostPlayStart=null;
+  // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js); the native snapshot keeps them.
+  const hostCids=Harmonia.chordIds.track();
   const editor = {
     id:'cube', version:APP_VERSION,
     title:()=>state.projectTitle, playing:()=>state.isPlaying,
-    snapshot:()=>buildNativeProjectPayload(),
-    performance:()=>buildMusicStudioExchange('performance'),
+    snapshot:()=>({...buildNativeProjectPayload(),hostCids:hostCids.save()}),
+    performance:()=>hostCids.stamp(buildMusicStudioExchange('performance')),
     stop:()=>{stopPlayback(); AudioEngine.silence()},
     arm:()=>AudioEngine.unmute(),
     selected:()=>(state.sections[state.activeSection]||[])[state.selectedStepIndex]?.id??null,
@@ -137,6 +139,8 @@
       hostFingerGen++;
       const result=commitImportTransaction(parseImportedJson(text,{allowEmptyShared:true}),{mode:'replace'});
       if (!result.ok) throw Error('cube declined import');
+      const doc=JSON.parse(text);
+      if (Array.isArray(doc?.hostCids)) hostCids.restore(doc.hostCids); else hostCids.remember(doc);
       // Edits armed before the import must not carry old fingerings onto the new steps.
       hostFingerGen++;
     }

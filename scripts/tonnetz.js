@@ -174,15 +174,23 @@
   // Hosted, the dock stays pinned to the bottom at every width so the shared drawer can stack on it.
   document.head.append(Object.assign(document.createElement('style'),
     {textContent:'.app-shell{height:100vh;min-height:0}.workspace{overflow:auto}'}));
+  // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js); the native snapshot keeps them.
+  const hostCids=Harmonia.chordIds.track(), hostParsed=new WeakMap();
   const editor = {
     id:'tonnetz', version:'3.0.1',
     title:()=>state.songTitle, playing:()=>state.isPlayingProg,
-    snapshot:()=>TonnetzFileExchange.buildNativeProject(),
-    performance:()=>TonnetzFileExchange.buildMusicStudioExchange(),
-    parse:text=>TonnetzFileExchange.parseJsonExchange(text),
+    snapshot:()=>({...TonnetzFileExchange.buildNativeProject(),hostCids:hostCids.save()}),
+    performance:()=>hostCids.stamp(TonnetzFileExchange.buildMusicStudioExchange()),
+    parse(text) {
+      const parsed=TonnetzFileExchange.parseJsonExchange(text);
+      if (parsed && typeof parsed==='object') hostParsed.set(parsed,text);
+      return parsed;
+    },
     commit(parsed) {
       const result=commitImportTransaction(parsed,{mode:'replace'});
       if (!result.ok) throw Error('tonnetz declined import');
+      const doc=JSON.parse(hostParsed.get(parsed)||'null');
+      if (Array.isArray(doc?.hostCids)) hostCids.restore(doc.hostCids); else hostCids.remember(doc);
       setTransposeMode('literal');
     },
     // The piece's meter from the pattern drawer: lengths arrive already converted, so chords re-lay end to end.

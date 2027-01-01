@@ -239,7 +239,11 @@ test('sections beyond D survive a Circle of Fifths edit',async()=>{
   const mse=fifths.call('export');
   assert.notDeepEqual(mse.chords.find(c=>c.startTick===doc.chords[2].startTick).resolvedMidiNotes,doc.chords[2].resolvedMidiNotes);
   const extra=new Set(['sec_4','sec_5']);
-  const pick=m=>JSON.parse(JSON.stringify({sections:m.sections.filter(s=>extra.has(s.id)),chords:m.chords.filter(c=>extra.has(c.sectionId))}));
+  // Every export gives its chords a stable id (site/shell/chord-ids.js); the chords are otherwise untouched.
+  const bare=({extensions,...c})=>{const {cid,...harmonia}=extensions?.harmonia||{}, rest={...extensions,harmonia};
+    if(!Object.keys(harmonia).length) delete rest.harmonia;
+    return Object.keys(rest).length?{...c,extensions:rest}:c;};
+  const pick=m=>JSON.parse(JSON.stringify({sections:m.sections.filter(s=>extra.has(s.id)),chords:m.chords.filter(c=>extra.has(c.sectionId)).map(bare)}));
   assert.equal(mse.sections.length,6);
   assert.deepEqual(pick(mse),pick(doc));
 });
