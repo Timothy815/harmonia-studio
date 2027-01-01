@@ -69,6 +69,17 @@ export function runtime(app) {
       } else {
         const caged = getBestCagedShape(slot.rootPc, safeQ, prevAvg);`);
     insert('          customVoicing: Boolean(s.customVoicing),','          hostVoiced: Boolean(s.hostVoiced),');
+    // A chord fingered on the keyboard carries no frets (scripts/fifths.js hostMarkKeyboard), so it moves by
+    // semitones; a key added to or taken from a fretboard shape keeps it a shape.
+    replace(`          slot.frets = syncFretsFromMidis(slot.midis, slot.frets);
+          slot.customVoicing = true;
+          syncSlotAfterPitchEdit(slot, { voicingMode: 'exact_midi' });
+          runChordIdentification(slot);`,`          const hostShape = slot.customVoicing && !hostKeyboardOnly(slot);
+          slot.frets = syncFretsFromMidis(slot.midis, slot.frets);
+          slot.customVoicing = true;
+          syncSlotAfterPitchEdit(slot, { voicingMode: 'exact_midi' });
+          runChordIdentification(slot);
+          hostMarkKeyboard(slot, !hostShape);`);
     // A shared chord lasts any whole number of beats; the native bars control still offers ½, 1 and 2.
     replace('bars: [0.5, 1, 2].includes(s.bars) ? s.bars : 1,','bars: Number.isInteger(s.bars*4) && s.bars > 0 ? s.bars : 1,');
     replace('bars: [0.5, 1, 2].includes(snappedBars) ? snappedBars : 1,','bars: Number.isInteger(snappedBars*4) && snappedBars > 0 ? snappedBars : 1,');
