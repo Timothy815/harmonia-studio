@@ -286,7 +286,7 @@ export function runtime(app) {
   }
   // Route native editor voices before inserting the bridge. The bridge's own
   // master bus must connect directly to the destination.
-  const hooks=['site/shell/pattern-presets.js','site/shell/patterns.js','scripts/'+app+'.js','scripts/editor-bridge.js'];
+  const hooks=['site/shell/pattern-presets.js','site/shell/patterns.js','site/shell/fingering.js','scripts/'+app+'.js','scripts/editor-bridge.js'];
   replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');

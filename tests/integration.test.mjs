@@ -10,6 +10,7 @@ import '../site/adapters/route.js';
 import '../site/shared/exchange/validate.js';
 import '../site/shared/exchange/compare.js';
 import '../site/shell/transfer.js';
+import '../site/shell/harmony-sync.js';
 
 const editors=[];
 async function open(app='tonnetz') {
@@ -549,4 +550,60 @@ test('fifths MusicXML ties a mid-bar sustained chord and never adds native notes
   assert.deepEqual(got.filter(n=>n.bar===2),want.filter(n=>n.bar===2),'bar 2 holds the tied ring only');
   assert.deepEqual(got,want);
   assert.deepEqual(h.errors,[]);
+});
+test('fifths exports and receives a fingering',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const slot=h=>Object.values(JSON.parse(JSON.stringify(h.call('snapshot'))).sections).flat()[0];
+  const before=slot(h);
+  assert.equal(before.customVoicing,false);
+  // Finger chord 1 on the fretboard: add a note on the high E string and drop the lowest fretted string.
+  const fret=async(s,f)=>{
+    const cell=h.w.document.querySelector(`#fretboardSvg .fret-hit[data-s="${s}"][data-f="${f}"]`);
+    assert.ok(cell,`fret cell ${s}:${f}`);
+    cell.dispatchEvent(new h.w.MouseEvent('click',{bubbles:true}));
+    await new Promise(r=>setTimeout(r,0));
+  };
+  const low=before.frets.findIndex(f=>f!==null);
+  await fret(low,before.frets[low]);
+  await fret(5,before.frets[5]===8?7:8);
+  const mine=slot(h);
+  assert.equal(mine.customVoicing,true);
+  assert.notDeepEqual(mine.frets,before.frets);
+  const exported=h.call('export');
+  const first=exported.chords.slice().sort((a,b)=>a.startTick-b.startTick)[0];
+  const fingered=first.extensions?.harmonia?.fingered;
+  assert.deepEqual(fingered,{v:1,midis:mine.midis,frets:mine.frets,key:fingered.key});
+  assert.deepEqual(first.resolvedMidiNotes,mine.midis);
+  assert.match(fingered.key,/^[0-9,]+\/\d+$/);
+  // Only the fingered chord carries a fingering.
+  assert.equal(exported.chords.filter(c=>c.extensions?.harmonia?.fingered).length,1);
+  const fresh=await open('fifths');
+  fresh.call('activate');
+  fresh.call('importHarmony',{text:JSON.stringify(Harmonia.harmonySync.progression(exported))});
+  const got=slot(fresh);
+  assert.deepEqual([got.customVoicing,got.midis,got.frets],[true,mine.midis,mine.frets]);
+  assert.equal(got.hostVoiced,false);
+  // It plays, patterns and exports over the fingered notes.
+  const [c]=fresh.call('chords');
+  assert.deepEqual(c.midi,mine.midis);
+  const P=fresh.w.Harmonia.patterns;
+  fresh.call('setPatterns',{byChord:{[c.id]:P.preset('arp-up')},swing:0});
+  const plan=fresh.w.buildTimelineEvents().filter(e=>e.kind==='note' && e.tick<c.durationTicks).map(e=>[e.tick,e.durationTicks,e.midi,e.velocity]);
+  const want=P.renderChord({...c,startTick:0},P.preset('arp-up'),0).map(e=>[e.startTick,e.durationTicks,e.midi,e.velocity]);
+  assert.deepEqual(JSON.parse(JSON.stringify(plan)),JSON.parse(JSON.stringify(want)));
+  const again=fresh.call('export').chords.slice().sort((a,b)=>a.startTick-b.startTick)[0];
+  assert.deepEqual(again.extensions?.harmonia?.fingered,fingered);
+  // A keyboard fingering has no frets: the receiver maps the notes onto the fretboard.
+  const keyboard=Harmonia.harmonySync.progression(exported);
+  const kc=keyboard.chords.find(ch=>ch.id===first.id);
+  kc.extensions.harmonia.fingered={...fingered,frets:null};
+  const third=await open('fifths');
+  third.call('activate');
+  third.call('importHarmony',{text:JSON.stringify(keyboard)});
+  const k=slot(third);
+  assert.deepEqual([k.customVoicing,k.midis],[true,mine.midis]);
+  assert.equal(k.frets.length,6);
+  // Circle of Fifths keeps frets for every fingering it holds, so the mapped frets go back out.
+  assert.deepEqual(third.call('export').chords.slice().sort((a,b)=>a.startTick-b.startTick)[0].extensions.harmonia.fingered.frets,k.frets);
 });

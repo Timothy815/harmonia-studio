@@ -1,6 +1,6 @@
   // Circle of Fifths runs at the top level of its page script, so these hooks follow its DOMContentLoaded handler.
-  // Task 5 sets this for chords fingered on the fretboard; until then no hosted chord is fingered.
-  const fingered=chord=>false;
+  // A chord fingered in Circle of Fifths plays its fingered notes; receiveFingerings restores its frets.
+  const fingered=chord=>Boolean(chord?.extensions?.harmonia?.fingered);
   // A hosted import plays every chord's resolvedMidiNotes exactly, as Cube Dance and Tonnetz do.
   // The importer locks those pitches as literal; unlock them so the chord stays editable, and mark
   // the slot hostVoiced so CAGED re-voicing keeps it until the user changes that chord.
@@ -161,6 +161,29 @@
     // Sections A..D in play order; each slot is one shared chord keyed by its slot id.
     chords:()=>hostPlacements().map(cp=>({id:cp.slot.id,startTick:cp.startTick,durationTicks:cp.durationTicks,
       midi:slotMidis(cp.slot,hostCapo()),asPlayed:Boolean(cp.slot.literalPitchLocked),style:'fifths',symbol:getSlotDisplayName(cp.slot)})),
+    // A custom voicing is fingered; as played chords also carry customVoicing natively but stay as played.
+    // A fingered chord's identity comes from its symbol (root, quality and slash bass), not its notes,
+    // so a voicing stripped to two strings is still that chord.
+    fingerings:()=>hostPlacements().filter(({slot})=>slot.customVoicing && !slot.literalPitchLocked && slot.performanceSource!=='imported_exact').map(({slot,startTick})=>{
+      const intervals=CHORD_QUALITIES[slot.quality]?.intervals;
+      const pcs=intervals ? intervals.map(iv=>slot.rootPc+iv) : (slot.pitchClasses||[slot.rootPc]);
+      const frets=Array.isArray(slot.frets) && slot.frets.some(f=>f!==null) ? [...slot.frets] : null;
+      return {startTick,fingered:{v:1,midis:slotMidis(slot,hostCapo()),frets,key:Harmonia.fingering.chordKey(pcs,slot.bassPc??slot.rootPc)}};
+    }),
+    // The fingered notes sound as given, so the capo is already in them.
+    receiveFingerings(map) {
+      if (!map?.size) return;
+      for (const {slot,startTick,secKey} of CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements) {
+        const f=SECTION_KEYS.includes(secKey) && map.get(startTick);
+        if (!f) continue;
+        const mapped=f.frets ? null : mapMidisToFretsGlobal(f.midis);
+        Object.assign(slot,{customVoicing:true,midis:[...f.midis],frets:f.frets ? [...f.frets] : mapped.frets});
+        // Keep the shared spelling, as hostVoice does; the chord has not changed.
+        syncSlotAfterPitchEdit(slot,{voicingMode:'exact_midi',keepCustomSymbol:true});
+        Object.assign(slot,{capoBakedIn:true,unplayableNotes:mapped ? mapped.unplayable : []});
+      }
+      renderAll();
+    },
     audition(id) {
       const cp=hostPlacements().find(p=>p.slot.id===id);
       if (!cp) throw Error('Unknown chord');

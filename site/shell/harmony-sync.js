@@ -5,7 +5,9 @@
   const sorted=rows=>rows.map(r=>r.map(v=>v??'')).sort(order);
   function digest(mse) {
     const sections=(mse?.sections||[]).map(s=>[s.name,s.startTick,s.durationTicks]);
-    const chords=sorted((mse?.chords||[]).map(c=>[c.startTick,(c.resolvedMidiNotes||[])[0]??-1,c.durationTicks,c.symbol,(c.resolvedMidiNotes||[]).join()]));
+    // A fingering joins its chord's row only when present, so progressions without one keep their digests.
+    const fingered=c=>c.extensions?.harmonia?.fingered ? [JSON.stringify(c.extensions.harmonia.fingered)] : [];
+    const chords=sorted((mse?.chords||[]).map(c=>[c.startTick,(c.resolvedMidiNotes||[])[0]??-1,c.durationTicks,c.symbol,(c.resolvedMidiNotes||[]).join(),...fingered(c)]));
     const notes=sorted((mse?.noteEvents||[]).map(n=>[n.startTick,n.midi,n.durationTicks,n.velocity,n.trackId,n.channel]));
     const patterns=JSON.stringify(mse?.extensions?.harmonia?.patterns??null);
     return JSON.stringify([sections,chords,notes,patterns]);

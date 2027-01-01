@@ -67,7 +67,9 @@
     const heartbeat=setInterval(()=>{if(hostAudio.active) notify()},500);
     window.addEventListener('pagehide',()=>clearInterval(heartbeat),{once:true});
     const operations={
-      summary, snapshot:editor.snapshot, export:editor.performance,
+      summary, snapshot:editor.snapshot,
+      // Fingered chords travel on the shared chord (site/shell/fingering.js).
+      export:()=>editor.fingerings ? Harmonia.fingering.attach(editor.performance(),editor.fingerings()) : editor.performance(),
       activate() {
         hostAudio.active=true;
         window.dispatchEvent(new Event('resize'));
@@ -104,6 +106,7 @@
       importHarmony({text}) {
         if (typeof text!=='string' || text.length>8388608) throw Error('Invalid import');
         editor.load(text);
+        editor.receiveFingerings?.(Harmonia.fingering.collect(JSON.parse(text)));
         changed();
         return summary();
       }
