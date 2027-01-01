@@ -143,10 +143,16 @@
     });
     return ids;
   }
+  // One id pass serves a whole synchronous render or export, instead of one timeline resolve per chord.
+  let passIds=null;
+  function passChordIds() {
+    if (!passIds) { passIds=hostChordIds(); queueMicrotask(()=>{passIds=null}); }
+    return passIds;
+  }
   // A chord's drawer pattern, or null when it plays natively: no pattern yet, or as played.
   function hostedPattern(slot) {
     if (!hostPatterns?.enabled || !slot || slot.literalPitchLocked || slot.performanceSource==='imported_exact') return null;
-    return hostPatterns.byChord[hostChordIds().get(slot)] || null;
+    return hostPatterns.byChord[passChordIds().get(slot)] || null;
   }
   // Rendered at 0 and shifted, so a chord's pattern does not depend on where the chord starts.
   function hostedSlotNotes(slot,startTick,durationTicks,capo) {

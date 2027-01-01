@@ -362,6 +362,19 @@ test('fifths bridge answers summary, snapshot and export',async()=>{
   for(const c of exported.chords) assert.equal(c.startTick%2,0,'even startTick');
   assert.ok(h.call('chords').length>0);
 });
+test('fifths export resolves chord ids once, not once per patterned chord',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const R=h.w.eval('CanonicalTimelineResolver'), resolve=R.resolveProjectTimeline;
+  let calls=0;
+  R.resolveProjectTimeline=(...a)=>{calls++;return resolve.apply(R,a)};
+  const count=()=>{calls=0;h.call('export');return calls};
+  const plain=count(), chords=h.call('chords'), P=h.w.Harmonia.patterns;
+  assert.ok(chords.length>=3);
+  h.call('setPatterns',{byChord:Object.fromEntries(chords.map(c=>[c.id,P.preset('travis')])),swing:0});
+  assert.ok(count()<=plain+1,'resolves per export, not per chord');
+  R.resolveProjectTimeline=resolve;
+});
 test('fifths stores under harmonia.fifths keys',async()=>{
   const h=await open('fifths'), d=h.w.document;
   h.call('activate');
