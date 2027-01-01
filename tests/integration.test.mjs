@@ -1364,3 +1364,51 @@ test('fifths chord ids follow the chord, not its position',async()=>{
   fresh.call('importHarmony',{text:JSON.stringify(saved)});
   assert.deepEqual(fresh.call('chords').map(c=>c.id),ids);
 });
+
+// Time signatures: the drawer's meter reaches each editor's native export.
+async function midiBytes(h,button) {
+  let blob=null;
+  h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';}; h.w.URL.revokeObjectURL=()=>{};
+  h.w.HTMLAnchorElement.prototype.click=function(){};
+  h.click(button);
+  return [...new Uint8Array(await blob.arrayBuffer())];
+}
+const hasMeta=(bytes,seq)=>bytes.some((_,i)=>seq.every((b,k)=>bytes[i+k]===b));
+const inThree=h=>h.call('chords').map(c=>({id:c.id,beats:3}));
+const stable=doc=>{const d=JSON.parse(JSON.stringify(doc)); delete d.metadata.exportedAt; return d;};
+
+for (const [app,button] of [['cube','#btnExportMidi'],['tonnetz','#exportMidiBtn']]) {
+  test(`IT-M${app==='cube'?1:2} ${app} setMeter exports 3/4 with converted lengths`,async()=>{
+    const h=await open(app);
+    if (app==='tonnetz') { await stage(h,ref); h.call('activate'); }
+    const lengths=inThree(h);
+    h.call('setMeter',{meter:[3,4],lengths});
+    const doc=live(h);
+    assert.equal(doc.timeSignatureMap[0].numerator,3);
+    assert.equal(doc.metadata.timeSignature.numerator,3);
+    assert.deepEqual(doc.chords.map(c=>c.durationTicks),lengths.map(()=>2880));
+    const starts=doc.chords.map(c=>c.startTick);
+    assert.deepEqual(starts,starts.map((_,i)=>i*2880),'chords follow one another');
+    assert.ok(hasMeta(await midiBytes(h,button),[0xFF,0x58,0x04,3,2]),'MIDI carries a 3/4 time signature');
+  });
+}
+
+test('IT-M3 the Cube beat cycle in 3/4 runs 3, 6, 1',async()=>{
+  const h=await open('cube');
+  const [first]=h.call('chords');
+  h.call('setMeter',{meter:[3,4],lengths:[{id:first.id,beats:3}]});
+  h.click('.chip-dur');
+  assert.equal(h.call('chords')[0].durationTicks,6*960);
+  h.click('.chip-dur');
+  assert.equal(h.call('chords')[0].durationTicks,960);
+});
+
+test('IT-M4 a 4/4 setMeter with no lengths leaves both exports unchanged',async()=>{
+  for (const app of ['cube','tonnetz']) {
+    const h=await open(app);
+    const before=stable(live(h));
+    assert.equal(before.timeSignatureMap[0].numerator,4);
+    h.call('setMeter',{meter:[4,4],lengths:null});
+    assert.deepEqual(stable(live(h)),before);
+  }
+});

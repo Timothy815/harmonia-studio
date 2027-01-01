@@ -165,6 +165,45 @@
       if (!result.ok) throw Error('tonnetz declined import');
       setTransposeMode('literal');
     },
+    // The piece's meter from the pattern drawer: lengths arrive already converted, so chords re-lay end to end.
+    setMeter(meter,lengths) {
+      const pm=window.TonnetzFileExchange.ensureProjectModel(), name=meter.join('/'), ts=pm.timeSignatureMap?.[0];
+      if (!lengths && state.tabSettings.timeSignature===name && (!ts || (ts.numerator===meter[0] && ts.denominator===meter[1]))) return;
+      state.tabSettings.timeSignature=name;
+      pm.timeSignatureMap=[{tick:0,numerator:meter[0],denominator:meter[1]}];
+      const sel=document.getElementById('tabTimeSigSelect');
+      if (sel) sel.value=name;
+      if (lengths) {
+        const ppq=TonnetzFileExchange.PPQ, byId=new Map(lengths.map(l=>[l.id,l.beats]));
+        const spans=(list,start)=>{
+          let cursor=start;
+          for (const step of list) {
+            const b=byId.get(step.id);
+            // A chord's own notes stretch with it and move with its start.
+            if (b) { step.beats=b; resizeOwnedNotes(step); }
+            const dur=Math.max(1,Math.round(Number.isFinite(step.durationTicks)&&step.durationTicks>0?step.durationTicks:(step.beats||2)*ppq));
+            if (Number.isFinite(step.startTick)) {
+              for (const note of ownedNotes(step)) note.startTick+=cursor-step.startTick;
+              step.startTick=cursor;
+            }
+            cursor+=dur;
+          }
+          return cursor;
+        };
+        let cursor=0;
+        for (const k of ['A','B','C']) {
+          const start=cursor, meta=pm.sectionMeta?.[k];
+          cursor=spans(state.sections[k]||[],start);
+          if (meta && Number.isFinite(meta.startTick)) { meta.startTick=start; meta.durationTicks=cursor-start; }
+        }
+        for (const es of pm.extraSections||[]) {
+          const start=cursor;
+          cursor=spans(es.steps||[],start);
+          if (Number.isFinite(es.startTick)) { es.startTick=start; es.durationTicks=cursor-start; }
+        }
+      }
+      updateProgressionUI();
+    },
     selected:()=>(state.progression||[])[state.selectedStepIdx]?.id??null,
     // The row the shared pattern drawer must stop above.
     transport:()=>document.getElementById('playProgBtn')?.parentElement,

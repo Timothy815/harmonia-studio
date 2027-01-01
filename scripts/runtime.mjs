@@ -148,6 +148,10 @@ export function runtime(app) {
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
     replace('function parseImportedJson(rawInput) {','function parseImportedJson(rawInput, {allowEmptyShared=false}={}) {');
+    // A 3/4 piece cycles chord lengths through a beat, two, a bar and two bars.
+    replace('    const cycle = [1, 2, 3, 4];','    const cycle = hostMeter[0] === 3 ? [1, 2, 3, 6] : [1, 2, 3, 4];');
+    replace("      durBtn.title = 'Click to cycle duration (1 / 2 / 3 / 4 beats)';",
+      "      durBtn.title = hostMeter[0] === 3 ? 'Click to cycle duration (1 / 2 / 3 / 6 beats)' : 'Click to cycle duration (1 / 2 / 3 / 4 beats)';");
     replace('if (!rawChords.length && !rawNotes.length) {',
       'if (!allowEmptyShared && !rawChords.length && !rawNotes.length) {');
     // The standalone Close buttons use data-close, which no handler reads.
@@ -223,6 +227,14 @@ export function runtime(app) {
     replace('      chip.append(idxEl, lbl, durBtn);','      chip.append(idxEl, lbl, durBtn);\n      if (step.hostFingered) chip.appendChild(hostFingeredTag());');
   } else {
     replace("'tonnetz_composer_songs_v1'","'harmonia.tonnetz.songs.v1'");
+    // The pattern drawer owns the piece's meter; 3/4 cycles a beat, two, a bar and two bars.
+    replace('      buildNativeProject,\n','      buildNativeProject,\n      ensureProjectModel,\n');
+    replace('    track.push(0x00, 0xC0, 0x00);\n','    if (hostMeter[0] !== 4 || hostMeter[1] !== 4) track.push(0x00, 0xFF, 0x58, 0x04, hostMeter[0], Math.round(Math.log2(hostMeter[1])), 24, 8);\n    track.push(0x00, 0xC0, 0x00);\n');
+    replace('<select id="tabTimeSigSelect">','<select id="tabTimeSigSelect" disabled title="Set in the pattern drawer">');
+    replace("      beatsBtn.title = 'Click to cycle duration (1b / 2b / 4b)';",
+      "      beatsBtn.title = hostMeter[0] === 3 ? 'Click to cycle duration (1b / 2b / 3b / 6b)' : 'Click to cycle duration (1b / 2b / 4b)';");
+    replace('        step.beats = bVal === 1 ? 2 : (bVal === 2 ? 4 : 1);',
+      '        step.beats = hostMeter[0] === 3 ? ({1: 2, 2: 3, 3: 6}[bVal] || 1) : (bVal === 1 ? 2 : (bVal === 2 ? 4 : 1));');
     // The standalone instrument handler calls an undefined function and never switches.
     replace('    stopAllActiveNotes();\n    state.instrument = e.target.value;','    stopAllAudio();\n    state.instrument = e.target.value;');
     // Tone.js percent-encodes the @ in '@master', which jsdelivr rejects; the unversioned path serves the same files.
@@ -308,7 +320,7 @@ export function runtime(app) {
     // The chord-and-tab shortcut writes block chords; a hosted chord goes through the performance events instead.
     replace('scopedSteps.every(s => !isStepAnalytical(s));','scopedSteps.every(s => !isStepAnalytical(s)) && !scopedSteps.some(hostedPattern);');
     replace('            const baseMidi = voiced[idx].baseNotes;','            const baseMidi = slashVoicing(step, voiced[idx].baseNotes);');
-    insert('step.beats = bVal === 1 ? 2 : (bVal === 2 ? 4 : 1);','        resizeOwnedNotes(step);');
+    insert('{1: 2, 2: 3, 3: 6}[bVal] || 1) : (bVal === 1 ? 2 : (bVal === 2 ? 4 : 1));','        resizeOwnedNotes(step);');
     replace('    state.progression.splice(idx, 1);','    removeOwnedNotes([state.progression[idx]]);\n    state.progression.splice(idx, 1);');
     insert('pushHistory(`Clear ${SECTION_NAMES[state.activeSection]}`);','    removeOwnedNotes(state.progression);');
     replace('      applyPerformanceTransformForSteps(oSlice, nSlice, effPerfOpts);\n    }',

@@ -105,6 +105,25 @@
       }
       renderAll();
     },
+    // The piece's meter from the pattern drawer: lengths arrive already converted, so chords re-lay end to end.
+    setMeter(meter,lengths) {
+      const ts=state.timeSignature||{};
+      if (!lengths && ts.numerator===meter[0] && ts.denominator===meter[1]) return;
+      state.timeSignature={numerator:meter[0],denominator:meter[1]};
+      state.importedTimeSigMap=null;
+      if (lengths) {
+        const byId=new Map(lengths.map(l=>[l.id,l.beats]));
+        for (const step of hostSteps()) {
+          const b=byId.get(step.id);
+          if (b) { step.beats=b; step.durationTicks=b*PPQ; }
+          step.hasExplicitTiming=false;
+        }
+        for (const es of state.extraSections||[]) es.hasExplicitTiming=false;
+        state.timelineMode='authored';
+        recomputeSectionTicks({forceSequential:true});
+      }
+      renderAll();
+    },
     load(text) {
       hostFingerGen++;
       const result=commitImportTransaction(parseImportedJson(text,{allowEmptyShared:true}),{mode:'replace'});

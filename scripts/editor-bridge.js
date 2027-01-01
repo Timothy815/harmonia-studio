@@ -2,6 +2,7 @@
   var hostPatterns={enabled:false, byChord:{}, swing:0};
   // Loop is null until the workspace sets it; null keeps the standalone behaviour.
   var hostLoop={on:null};
+  var hostMeter=[4,4];
   const hostAudio={
     active:false, allowed:false, buses:new Map(), timers:new Set(),
     schedule(callback,delay) {
@@ -103,6 +104,7 @@
             (lengths!==null && !(Array.isArray(lengths) && lengths.every(l=>l && typeof l.id==='string' && Number.isInteger(l.beats) && l.beats>0))))
           throw Error('Invalid meter');
         // Adapters without meter support yet keep their own lengths.
+        hostMeter=[meter[0],meter[1]];
         editor.setMeter?.(meter,lengths);
         changed();
         return summary();
