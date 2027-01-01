@@ -129,7 +129,9 @@
     for (const tr of state.tracks) {
       if (tr.id===CHORD_TRACK) continue;
       if (tr.type==='percussion') {
-        for (const e of TimelineResolver.extractPercussionNoteEvents(tr,bars,ts)) out.push({...e,trackId:tr.id,drum:true,kind:'drum'});
+        // gen: the hit comes from the track's patterns (a generated hit has no eventSource) or a measure override.
+        for (const e of TimelineResolver.extractPercussionNoteEvents(tr,bars,ts))
+          out.push({...e,trackId:tr.id,drum:true,kind:'drum',gen:!e.eventSource || e.eventSource==='override'});
         continue;
       }
       (tr.measures||[]).forEach((m,mi)=>{
@@ -169,21 +171,82 @@
     const authById=new Map((meta.performanceEvents||[]).filter(e=>e?.id).map(e=>[e.id,e]));
     // An exact start is read relative to its measure (the resolver's rule); it moves with its beat.
     const moveExact=(t,oldMi,delta)=>{ const abs=t+(oldMi-Math.floor(t/fromBar))*fromBar; return abs+delta; };
+    // A drum track keeps its patterns. When every pattern hit moved by whole bars, the arrangement grows to
+    // the new length and the patterns keep playing. Otherwise the patterns play up to the first bar a hit
+    // moved in, and the hits from there on are written as the track's imported events: the track turns
+    // hybrid and is flagged drum-flattened. Imported hits slide as they are.
+    const slideDrums=(tr,drums)=>{
+      const oldCount=ProjectDurationResolver.getTrackMeasureCount(tr,fromTs), region=tr.generatedRegion;
+      let k=0;
+      const hits=drums.map(({delta,copy,drum,kind,repeatOf,gen,...e})=>copy ? {...e,id:before[repeatOf].id+'~r'+(++k)} : e);
+      const oldStart=e=>e.startTick-e.delta;
+      const last=drums.filter(e=>!e.copy).reduce((a,e)=>!a || oldStart(e)>oldStart(a) ? e : a,null);
+      const newEnd=Math.max(oldCount*fromBar+Math.max(0,last?.delta||0),...hits.map(e=>e.startTick+Math.max(1,e.durationTicks||1)));
+      const target=Math.max(1,Math.ceil(newEnd/toBar));
+      const genIdx=drums.map((e,i)=>e.gen ? i : -1).filter(i=>i>=0), impIdx=drums.map((e,i)=>e.gen ? -1 : i).filter(i=>i>=0);
+      const keys=list=>list.map(e=>e.startTick+'|'+e.midi).sort();
+      const pad=()=>{ if ((tr.measures||[]).length) while (tr.measures.length<target) tr.measures.push(makeEmptyMeasure(0,{},0)); };
+      // An imported hit keeps every field it had; a slide copy is a new hit with its source's fields.
+      const origImp=new Map((tr.importedPercussionEvents||[]).map((ev,i)=>[ev?.id || 'ne_'+tr.id+'_imp_'+i,ev]));
+      const imported=impIdx.map(i=>{
+        const hit=hits[i], orig=origImp.get(drums[i].copy ? before[drums[i].repeatOf].id : hit.id);
+        return orig ? {...deepClone(orig),id:drums[i].copy ? hit.id : orig.id,startTick:hit.startTick}
+          : ImportTransaction.buildPercussionTrackFromNotes(tr.id,tr.name,[hit],toTs,1).importedPercussionEvents[0];
+      });
+      const writeImported=extra=>{
+        if (!impIdx.length && !extra.length && !Array.isArray(tr.importedPercussionEvents)) return;
+        tr.importedPercussionEvents=[...imported,...extra].sort((a,b)=>a.startTick-b.startTick || a.midi-b.midi || String(a.id).localeCompare(String(b.id)));
+        tr.importedTotalMeasures=Math.max(target,...tr.importedPercussionEvents.map(e=>Math.ceil((e.startTick+1)/toBar)));
+      };
+      const gens=genIdx.map(i=>hits[i]);
+      // Whole bars: grow the arrangement, move each override with its bar, and check the patterns now play the slid hits.
+      if (fromCap===toCap && genIdx.every(i=>drums[i].delta%toBar===0)) {
+        const snap=deepClone({arrangement:tr.arrangement,generatedRegion:tr.generatedRegion,measureOverrides:tr.measureOverrides,measures:tr.measures});
+        const grow=target-oldCount;
+        if (grow>0 && Array.isArray(tr.arrangement) && tr.arrangement.length) {
+          const seg=tr.arrangement[tr.arrangement.length-1];
+          if ((seg.repeat||1)>1) tr.arrangement.push({...deepClone(seg),id:'arr_'+Math.random().toString(36).slice(2,9),bars:grow,repeat:1});
+          else seg.bars=(seg.bars||1)+grow;
+        }
+        if (grow>0 && region && region.endMeasure>=oldCount) region.endMeasure+=grow;
+        if (tr.measureOverrides && typeof tr.measureOverrides==='object') {
+          const shift=mi=>{
+            const inBar=drums.find(e=>!e.copy && Math.floor(oldStart(e)/fromBar)===mi);
+            const prior=drums.filter(e=>!e.copy && oldStart(e)<mi*fromBar).reduce((a,e)=>!a || oldStart(e)>oldStart(a) ? e : a,null);
+            return ((inBar||prior)?.delta||0)/toBar;
+          };
+          const moved={};
+          for (const [mi,o] of Object.entries(tr.measureOverrides)) moved[Number(mi)+shift(Number(mi))]=o;
+          tr.measureOverrides=moved;
+        }
+        pad();
+        const again=TimelineResolver.extractPercussionNoteEvents(tr,target,toTs).filter(e=>!e.eventSource || e.eventSource==='override');
+        if (JSON.stringify(keys(again))===JSON.stringify(keys(gens))) { writeImported([]); return; }
+        for (const [key,v] of Object.entries(snap)) if (v===undefined) delete tr[key]; else tr[key]=v;
+      }
+      // Any other slide: the patterns play up to bar b, the first a pattern hit moved from or to.
+      const moved=genIdx.filter(i=>drums[i].delta || drums[i].copy).map(i=>Math.min(hits[i].startTick,drums[i].copy ? before[drums[i].repeatOf].startTick : oldStart(drums[i])));
+      const b=fromCap===toCap && moved.length ? Math.floor(Math.min(...moved)/toBar) : 0;
+      const flat=gens.filter(e=>e.startTick>=b*toBar);
+      const mode=tr.percussionSourceMode||'generated';
+      if (flat.length) {
+        const reg=tr.generatedRegion, from=reg ? reg.startMeasure||0 : 0, to=Math.min(reg ? reg.endMeasure : oldCount,b);
+        tr.generatedRegion=to>from ? {startMeasure:from,endMeasure:to} : {startMeasure:0,endMeasure:0};
+        // An override's hits from bar b on are now imported events; the override itself would sound them twice.
+        for (const mi of Object.keys(tr.measureOverrides||{})) if (Number(mi)>=b) delete tr.measureOverrides[mi];
+        if (mode==='generated' || mode==='hybrid') tr.percussionSourceMode='hybrid';
+        flag('drum-flattened',{trackId:tr.id,id:tr.id},Math.min(...flat.map(e=>e.startTick)));
+      }
+      const flatEvents=flat.length ? ImportTransaction.buildPercussionTrackFromNotes(tr.id,tr.name,flat,toTs,target).importedPercussionEvents : [];
+      writeImported(flatEvents);
+      pad();
+    };
     for (const tr of state.tracks) {
       if (tr.id===CHORD_TRACK) continue;
       const list=byTrack.get(tr.id)||[];
       if (tr.type==='percussion') {
         const drums=list.filter(e=>e.kind==='drum');
-        if (!drums.some(e=>e.delta || e.copy)) continue;
-        let k=0;
-        const hits=drums.map(({delta,copy,drum,kind,repeatOf,...e})=>copy ? {...e,id:before[repeatOf].id+'~r'+(++k)} : e);
-        const keep={}, edited=tr.percussionSourceMode==='edited_events';
-        for (const key of ['color','kit','volume','pan','reverb','compression','humanize','swing','muted','solo']) if (key in tr) keep[key]=tr[key];
-        const rebuilt=ImportTransaction.buildPercussionTrackFromNotes(tr.id,tr.name,hits,toTs,
-          ProjectDurationResolver.getProjectMeasureCount([tr],toTs));
-        for (const key of Object.keys(tr)) delete tr[key];
-        Object.assign(tr,rebuilt,keep);
-        if (edited) tr.percussionSourceMode='edited_events';
+        if (drums.some(e=>e.delta || e.copy)) slideDrums(tr,drums);
         continue;
       }
       const beats=list.filter(e=>e.kind==='beat');
