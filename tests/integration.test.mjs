@@ -452,6 +452,11 @@ test('setPatterns during fifths playback does not throw',async()=>{
   assert.equal(h.call('summary').playing,true);
   h.call('setPatterns',{byChord:{[chords[0].id]:P.preset('arp-up'),[chords[1].id]:P.preset('campfire')},swing:40});
   await new Promise(r=>setTimeout(r,300));
+  // The next cycle's plan plays the new pattern.
+  const c=chords[0], plan=h.w.buildTimelineEvents().filter(e=>e.kind==='note' && e.tick<c.durationTicks)
+    .map(e=>[e.tick,e.durationTicks,e.midi,e.velocity]);
+  const want=P.renderChord({...c,startTick:0},P.preset('arp-up'),40).map(e=>[e.startTick,e.durationTicks,e.midi,e.velocity]);
+  assert.deepEqual(JSON.parse(JSON.stringify(plan)),JSON.parse(JSON.stringify(want)));
   h.call('stop');
   assert.deepEqual(h.errors,[]);
 });
@@ -471,5 +476,77 @@ test('fifths MusicXML plays the drawer pattern',async()=>{
   const want=P.renderChord({...c1,startTick:0},P.preset('arp-up'),0).filter(e=>e.startTick<3840);
   assert.notDeepEqual(hosted,native);
   assert.equal(hosted.filter(n=>!n.chord).length,new Set(want.map(e=>e.startTick)).size,'one onset per rendered onset');
+  assert.deepEqual(h.errors,[]);
+});
+
+// Staff-1 notes of each measure as {bar,midi,start16,dur16,tieStart,tieStop}, internal ties merged.
+function xmlNotes(xml,range=[0,Infinity]) {
+  const STEP={C:0,D:2,E:4,F:5,G:7,A:9,B:11}, raw=[];
+  for (const [,num,body] of xml.matchAll(/<measure number="(\d+)"[^>]*>([\s\S]*?)<\/measure>/g)) {
+    let cursor=0, last=0;
+    for (const n of body.split('<backup>')[0].split('<note').slice(1)) {
+      const dur=Number(n.match(/<duration>(\d+)/)[1]);
+      if (n.includes('<chord/>')) cursor=last; else last=cursor;
+      if (!n.includes('<rest')) raw.push({bar:Number(num),midi:12*(Number(n.match(/<octave>(-?\d+)/)[1])+1)+STEP[n.match(/<step>(\w)/)[1]]+Number(n.match(/<alter>(-?\d+)/)?.[1]||0),
+        start16:(Number(num)-1)*16+cursor,dur16:dur,tieStart:n.includes('<tie type="start"/>'),tieStop:n.includes('<tie type="stop"/>')});
+      cursor=last+dur;
+    }
+  }
+  // Every tie start in the checked range is stopped by the same pitch where it ends.
+  for (const r of raw.filter(r=>r.tieStart && r.start16>=range[0] && r.start16<range[1]))
+    assert.ok(raw.some(o=>o.midi===r.midi && o.tieStop && o.start16===r.start16+r.dur16),'tie start '+JSON.stringify(r)+' is stopped');
+  const out=[];
+  for (const r of raw.sort((a,b)=>a.start16-b.start16||a.midi-b.midi)) {
+    const prev=out.find(o=>o.bar===r.bar && o.midi===r.midi && o.tieStart && o.start16+o.dur16===r.start16);
+    if (prev && r.tieStop) Object.assign(prev,{dur16:prev.dur16+r.dur16,tieStart:r.tieStart}); else out.push({...r});
+  }
+  return out;
+}
+// renderChord notes in 16ths, clipped per bar and tied only where a note really crosses the barline (as Tonnetz does).
+function expectedBars(c,pattern,P) {
+  const out=[];
+  for (const e of P.renderChord({...c,startTick:0},pattern,0)) {
+    const on=Math.round((c.startTick+e.startTick)/240), end=Math.round((c.startTick+e.startTick+e.durationTicks)/240);
+    for (let s=on; s<end; s=Math.floor(s/16)*16+16) {
+      const e16=Math.min(end,Math.floor(s/16)*16+16);
+      out.push({bar:Math.floor(s/16)+1,midi:e.midi,start16:s,dur16:e16-s,tieStart:e16<end,tieStop:s>on});
+    }
+  }
+  return out.sort((a,b)=>a.start16-b.start16||a.midi-b.midi);
+}
+async function fifthsXml(h) {
+  let blob=null;
+  h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';}; h.w.URL.revokeObjectURL=()=>{};
+  h.w.HTMLAnchorElement.prototype.click=function(){};
+  h.click('#feExportMusicXmlBtn');
+  assert.ok(blob,'MusicXML exported');
+  return blob.text();
+}
+// The patterned chord's notes; native chords keep native CoF notation.
+const within=(c,xml)=>{const range=[c.startTick/240,(c.startTick+c.durationTicks)/240];
+  return xmlNotes(xml,range).filter(n=>n.start16>=range[0] && n.start16<range[1]);};
+test('fifths MusicXML bars follow a 2-bar pattern',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  h.click('.dur-btn[data-idx="0"][data-bars="2"]');
+  const P=h.w.Harmonia.patterns, [c]=h.call('chords');
+  assert.equal(c.durationTicks,7680);
+  h.call('setPatterns',{byChord:{[c.id]:P.preset('campfire')},swing:0});
+  const got=within(c,await fifthsXml(h));
+  assert.deepEqual(got.filter(n=>n.bar===2),expectedBars(c,P.preset('campfire'),P).filter(n=>n.bar===2),'bar 2 re-strikes, untied');
+  assert.deepEqual(got,expectedBars(c,P.preset('campfire'),P));
+  assert.deepEqual(h.errors,[]);
+});
+test('fifths MusicXML ties a mid-bar sustained chord and never adds native notes',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  h.click('.dur-btn[data-idx="0"][data-bars="0.5"]');
+  h.click('.dur-btn[data-idx="1"][data-bars="1"]');
+  const P=h.w.Harmonia.patterns, [,c]=h.call('chords');
+  assert.deepEqual([c.startTick,c.durationTicks],[1920,3840]);
+  h.call('setPatterns',{byChord:{[c.id]:P.preset('ballad-pad')},swing:0});
+  const got=within(c,await fifthsXml(h)), want=expectedBars(c,P.preset('ballad-pad'),P);
+  assert.deepEqual(got.filter(n=>n.bar===2),want.filter(n=>n.bar===2),'bar 2 holds the tied ring only');
+  assert.deepEqual(got,want);
   assert.deepEqual(h.errors,[]);
 });

@@ -86,7 +86,24 @@ export function runtime(app) {
           const fretNotes = getSlotFretNotes(slot, effectiveCapo);
           const total16`);
     replace('              startTick16: cursorInBar16,\n','              startTick16: cursorInBar16,\n              hostOffset16: totalTicks16 - remTicks16,\n              hostTotal16: totalTicks16,\n');
-    replace('seg.slot, seg.barSteps, seg.stepTicks, seg.startTick16, rhythmMode,','hostedXmlSlot(seg), seg.barSteps, seg.stepTicks, seg.startTick16, rhythmMode,');
+    replace(`          const segEvs = buildSegmentEvents(
+            seg.slot, seg.barSteps, seg.stepTicks, seg.startTick16, rhythmMode,
+            seg.isChordStart, seg.tonicPc, seg.modeKey
+          );
+          if (seg.continuesFromPrevBar && segEvs.length && segEvs[0].kind === 'note') {
+            segEvs[0].tieStop = true;
+          }
+          if (seg.continuesToNextBar && segEvs.length && segEvs[segEvs.length - 1].kind === 'note') {`,
+      `          // A patterned chord carries its own ties (scripts/fifths.js), so the barline ties below skip it.
+          const hostedEvs = hostedXmlEvents(seg);
+          const segEvs = hostedEvs || buildSegmentEvents(
+            seg.slot, seg.barSteps, seg.stepTicks, seg.startTick16, rhythmMode,
+            seg.isChordStart, seg.tonicPc, seg.modeKey
+          );
+          if (!hostedEvs && seg.continuesFromPrevBar && segEvs.length && segEvs[0].kind === 'note') {
+            segEvs[0].tieStop = true;
+          }
+          if (!hostedEvs && seg.continuesToNextBar && segEvs.length && segEvs[segEvs.length - 1].kind === 'note') {`);
     // The drawer replaces the native rhythm presets: they are never written while hosted, so they round-trip unchanged.
     insert('      const applyRhythmById = (id) => {','        if (hostPatterns.enabled) return;');
     replace('          const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n          slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n',

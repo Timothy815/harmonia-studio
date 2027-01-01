@@ -62,8 +62,10 @@
   }
   // The shared pattern drawer replaces the native rhythm card (the drawer sets each chord's pattern).
   document.head.appendChild(Object.assign(document.createElement('style'),{id:'hostRhythmStyle',textContent:'#rhythmCard,#rhythmModal{display:none !important}'}));
+  // The capo the playback plan and the exact resolver use.
+  const hostCapo=()=>Math.min(7,Math.max(0,state.capo||0));
   const hostPlacements=()=>CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements
-    .filter(cp=>SECTION_KEYS.includes(cp.secKey) && slotMidis(cp.slot,state.capo).length);
+    .filter(cp=>SECTION_KEYS.includes(cp.secKey) && slotMidis(cp.slot,hostCapo()).length);
   const slotMidis=(slot,capo)=>[...new Set(PerformanceEventResolver.resolveSlotSoundingMidis(slot,capo))].sort((a,b)=>a-b);
   // A chord's drawer pattern, or null when it plays natively: no pattern yet, or as played.
   function hostedPattern(slot) {
@@ -89,14 +91,49 @@
     onsets.forEach((midis,tick)=>events.push({kind:'visual',tick,...at,stepIdx:0,action:midis.length?'D':null,explicitMidis:midis.length?midis:null}));
     return events;
   }
-  // MusicXML reads a patterned chord as exact notes, windowed to this measure's part of the chord.
-  function hostedXmlSlot(seg) {
-    const notes=hostedSlotNotes(seg.slot,0,(seg.hostTotal16||seg.durTicks16)*240,state.capo);
-    if (!notes) return seg.slot;
-    const from=(seg.hostOffset16||0)*240, to=from+seg.durTicks16*240;
-    const importedNoteEvents=notes.filter(e=>e.startTick>=from && e.startTick<to)
-      .map(e=>({offsetTick:e.startTick-from,durationTicks:e.durationTicks,midi:e.midi,velocity:e.velocity}));
-    return importedNoteEvents.length ? {...seg.slot,performanceSource:'imported_exact',capoBakedIn:true,importedNoteEvents} : seg.slot;
+  // A sounding MusicXML note with the native best-effort string and fret.
+  function hostNoteRec(soundingMidi) {
+    const written=soundingMidi-(state.capo||0);
+    for (let s=0; s<6; s++) {
+      const fret=written-GUITAR_STRINGS[s];
+      if (fret>=0 && fret<=MAX_FRET) return {soundingMidi,fret,tabStr:6-s};
+    }
+    return {soundingMidi,fret:null,tabStr:null};
+  }
+  // MusicXML events (in 16ths) for this measure's part of a patterned chord, or null when it plays natively.
+  // Notes at one onset sound as one chord until the next onset; only a chord still ringing at the barline is tied.
+  function hostedXmlEvents(seg) {
+    const total16=seg.hostTotal16||seg.durTicks16, notes=hostedSlotNotes(seg.slot,0,total16*240,hostCapo());
+    if (!notes) return null;
+    const byOnset=new Map();
+    for (const e of notes) {
+      const on=Math.round(e.startTick/240);
+      if (on>=total16) continue;
+      const end=Math.min(total16,Math.max(on+1,Math.round((e.startTick+e.durationTicks)/240)));
+      const g=byOnset.get(on)||byOnset.set(on,{on,end,midis:new Set()}).get(on);
+      g.end=Math.max(g.end,end); g.midis.add(e.midi);
+    }
+    const groups=[...byOnset.values()].sort((x,y)=>x.on-y.on);
+    groups.forEach((g,i)=>{ if (groups[i+1]) g.end=Math.min(g.end,groups[i+1].on); });
+    const from=seg.hostOffset16||0, to=from+seg.durTicks16, events=[];
+    const tonicPc=seg.tonicPc===undefined?state.tonicPc:seg.tonicPc, modeKey=seg.modeKey===undefined?state.modeKey:seg.modeKey;
+    let cursor=from, harmony=Boolean(seg.isChordStart);
+    const push=(start,len,g,tieStop,tieStart)=>splitTicksToStandard(len).forEach((p,i,parts)=>{
+      events.push({startTick:seg.startTick16+start-from,ticks:p.ticks,mdDur:p.md,xmlType:p.xmlType,dotted:p.dotted,
+        action:g?'D':'-',kind:g?'note':'rest',notes:g?[...g.midis].sort((x,y)=>x-y).map(hostNoteRec):[],
+        tieStart:Boolean(g)&&(i<parts.length-1||tieStart),tieStop:Boolean(g)&&(i>0||tieStop),
+        segSlot:harmony?seg.slot:null,tonicPc,modeKey});
+      harmony=false; start+=p.ticks;
+    });
+    for (const g of groups) {
+      const start=Math.max(g.on,from), end=Math.min(g.end,to);
+      if (end<=start) continue;
+      if (start>cursor) push(cursor,start-cursor,null);
+      push(start,end-start,g,g.on<from,g.end>to);
+      cursor=end;
+    }
+    if (cursor<to) push(cursor,to-cursor,null);
+    return events;
   }
   const editor = {
     id:'fifths', version:'5.1.3',
@@ -123,11 +160,11 @@
     },
     // Sections A..D in play order; each slot is one shared chord keyed by its slot id.
     chords:()=>hostPlacements().map(cp=>({id:cp.slot.id,startTick:cp.startTick,durationTicks:cp.durationTicks,
-      midi:slotMidis(cp.slot,state.capo),asPlayed:Boolean(cp.slot.literalPitchLocked),style:'fifths',symbol:getSlotDisplayName(cp.slot)})),
+      midi:slotMidis(cp.slot,hostCapo()),asPlayed:Boolean(cp.slot.literalPitchLocked),style:'fifths',symbol:getSlotDisplayName(cp.slot)})),
     audition(id) {
       const cp=hostPlacements().find(p=>p.slot.id===id);
       if (!cp) throw Error('Unknown chord');
-      const notes=hostedSlotNotes(cp.slot,0,cp.durationTicks,state.capo);
+      const notes=hostedSlotNotes(cp.slot,0,cp.durationTicks,hostCapo());
       if (!notes) return void auditionSlotAudio(cp.slot);
       ensureAudio().then(()=>{
         if (!hostAudio.allowed || typeof Tone==='undefined') return;
