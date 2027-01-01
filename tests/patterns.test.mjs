@@ -32,6 +32,20 @@ test('step counts follow 4/4', () => {
   assert.deepEqual([0.5, 1, 2, 4].map(b => n('8', b)), [4, 8, 16, 32]);
   assert.equal(n('3', 1), 12);
   assert.equal(n('16', 1), 16);
+  assert.deepEqual([0.5, 1, 2, 4].map(b => n('4', b)), [2, 4, 8, 16]);
+});
+
+test('quarter grid keeps on-beat strikes and plays one step per beat', () => {
+  const p = mk(['D', 'U', 'B', '-', 'H', 'X', '.', 'U'], {accents: [2, 1, 0, 1, 1, 1, 1, 1]});
+  const q = P.resize(p, {subdiv: '4'});
+  assert.deepEqual(J(q.steps), ['D', 'B', 'H', '.']);
+  assert.deepEqual(J(q.accents), [2, 0, 1, 1]);
+  assert.equal(q.presetId, null);
+  assert.deepEqual(J(P.resize(mk(Array(12).fill('B'), {subdiv: '3'}), {subdiv: '4'}).steps), ['B', 'B', 'B', 'B']);
+  assert.deepEqual(J(P.resize(q, {subdiv: '8'}).steps), ['D', '-', 'B', '-', 'H', '-', '.', '-']);
+  const ev = P.renderChord({startTick: 0, durationTicks: 3840, midi: [60]}, mk(['B', 'B', 'B', 'B'], {subdiv: '4'}), 60);
+  assert.deepEqual(J(ev.map(e => e.startTick)), [0, 960, 1920, 2880]);
+  assert.ok(ev.every(e => e.durationTicks === 960));
 });
 
 test('whole bar ring on a C triad over 4 beats', () => {

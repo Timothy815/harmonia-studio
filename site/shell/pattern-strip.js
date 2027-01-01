@@ -5,7 +5,7 @@
   const LABEL = {D: '↓', U: '↑', B: 'B', H: 'H', '1': '1', '2': '2', '3': '3', '4': '4', T: 'Top', N: 'Next ↑', X: '×', '-': '—', '.': '·'};
   const PAINT = [['D', '↓ Down'], ['U', '↑ Up'], ['B', 'B Bass'], ['H', 'H High'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'],
     ['T', 'Top'], ['N', 'Next ↑'], ['X', '× Mute'], ['-', '— Hold'], ['.', '· Rest']];
-  const SUBDIV = [['8', '8th'], ['16', '16th'], ['3', 'Triplet']];
+  const SUBDIV = [['4', 'Quarter'], ['8', '8th'], ['16', '16th'], ['3', 'Triplet']];
   const BARS = [[0.5, '½'], [1, '1'], [2, '2'], [4, '4']];
   const ACCENT = ['soft', 'normal', 'accent'];
 
@@ -87,6 +87,12 @@
       if (!e || e.asPlayed) return;
       const p = H.patterns.resize(e.pattern, change);
       if (p.presetId === null) p.name = 'Custom';
+      // A coarser grid keeps only the strikes that land on it; say how many went.
+      if (change.subdiv) {
+        const struck = steps => steps.filter(a => a !== '-').length;
+        const dropped = struck(e.pattern.steps) - struck(p.steps);
+        note = dropped > 0 ? dropped + (dropped === 1 ? ' step' : ' steps') + ' between the new grid\'s steps dropped' : '';
+      }
       store.setPattern(selected, p, {lock: !e.asPlayed && e.locked});
       render();
     }

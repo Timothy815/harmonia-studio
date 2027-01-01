@@ -364,6 +364,17 @@ try {
     assert.deepEqual(up.fifths,swung.fifths.map(([s,d,m,v])=>[s,d,m+2,v]).sort(cmp),'every note moves up 2');
     await q.close();
   }
+  // The Quarter chip keeps the on-beat steps of the selected 8th pattern and says how many it dropped.
+  await page.bringToFront();
+  await page.locator('#patterns .pcard .ppick').first().click();
+  const stepsNow=()=>page.locator('#patterns .pstep').evaluateAll(b=>b.map(x=>x.title.split(' ').pop()));
+  const eighth=await stepsNow();
+  assert.equal(eighth.length,8,'the first chord holds a one-bar 8th pattern');
+  await page.locator('#patterns .chip[title="Subdivision Quarter"]').click();
+  assert.deepEqual(await stepsNow(),eighth.filter((_,i)=>i%2===0),'quarter grid keeps one step per beat');
+  const dropped=eighth.filter((a,i)=>i%2&&a!=='-').length;
+  assert.ok(dropped>0);
+  assert.equal(await page.locator('#patterns .pnote').innerText(),dropped+' steps between the new grid\'s steps dropped');
   assert.deepEqual(errors,[]);
   console.log('patterns-browser: ok ('+cubeNotes.length+' identical notes)');
 } finally {

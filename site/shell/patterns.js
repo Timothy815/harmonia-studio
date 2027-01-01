@@ -7,7 +7,7 @@
   const SPREAD = 16, MIN_DUR = 120, MUTE_VEL = 40, MUTE_DUR = 120;
   const velOf = a => a === 2 ? VELOCITY.accent : a === 0 ? VELOCITY.soft : VELOCITY.normal;
 
-  function stepsPerBeat(subdiv) { return subdiv === '16' ? 4 : subdiv === '3' ? 3 : 2; }
+  function stepsPerBeat(subdiv) { return subdiv === '16' ? 4 : subdiv === '3' ? 3 : subdiv === '4' ? 1 : 2; }
   function stepCount(p) { return Math.round(p.bars * 4 * stepsPerBeat(p.subdiv)); }
   const clone = p => ({...p, meter: [...p.meter], steps: [...p.steps], accents: [...p.accents]});
 
