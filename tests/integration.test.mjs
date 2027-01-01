@@ -997,6 +997,42 @@ test('a Tonnetz transpose moves the fingering with the chord, octaves included, 
   assert.deepEqual(h.call('chords')[0].midi,record.midis);
 });
 
+test('a Tonnetz single-chord shift moves only that chord\'s fingering',async()=>{
+  const {doc,record}=await fingeredShared();
+  const h=await receive('tonnetz',doc), T=realmTranspose(h), d=h.w.document;
+  d.getElementById('scopeChordBtn').click();
+  const pills=()=>d.querySelectorAll('.prog-pill');
+  assert.ok(pills().length>1);
+  // Shifting the second chord leaves the fingered first chord as it was.
+  pills()[1].click();
+  d.querySelector('[data-td-shift="2"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),record);
+  assert.deepEqual(h.call('chords')[0].midi,record.midis);
+  pills()[0].click();
+  d.querySelector('[data-td-shift="2"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),T.transpose(record,2));
+});
+
+test('a Tonnetz previewed shift moves the fingering only when applied',async()=>{
+  const {doc,record}=await fingeredShared();
+  const h=await receive('tonnetz',doc), T=realmTranspose(h), d=h.w.document;
+  d.getElementById('scopeSectionBtn').click();
+  d.getElementById('previewModeBtn').click();
+  d.querySelector('[data-td-shift="3"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),record,'a preview changes nothing');
+  d.getElementById('tdCancelPrevBtn').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),record,'cancel keeps it');
+  d.querySelector('[data-td-shift="3"]').click();
+  d.getElementById('tdApplyPrevBtn').click();
+  await settle();
+  assert.deepEqual(fingeredOut(h),T.transpose(record,3));
+  assert.deepEqual(h.call('chords')[0].midi,T.transpose(record,3).midis);
+});
+
 for (const [label,midis] of [['two-string',[64,67]],['inverted',[52,60,64,67]]]) test(`tonnetz sounds a ${label} fingered chord with no added bass`,async()=>{
   const {doc,record}=await fingeredC(midis);
   const h=await receive('tonnetz',doc);
@@ -1082,7 +1118,7 @@ test('a Cube section shift transposes the fingering, and undo restores it',async
 });
 
 // Circle of Fifths with chord 1 received as the open C shape [x,3,2,0,1,0] at this capo.
-async function fifthsOpenC(capo=0) {
+async function fifthsOpenC(capo=0,shape={midis:[48,52,55,60,64],frets:[null,3,2,0,1,0]}) {
   const src=await open('fifths');
   src.call('activate');
   // The shared progression carries the capo; Circle of Fifths takes it on import.
@@ -1091,7 +1127,7 @@ async function fifthsOpenC(capo=0) {
   capoSel.dispatchEvent(new src.w.Event('change'));
   const doc=Harmonia.harmonySync.progression(src.call('export'));
   const c=firstChord(doc);
-  const record={v:1,midis:[48,52,55,60,64],frets:[null,3,2,0,1,0],key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
+  const record={v:1,...shape,key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
   Object.assign(c,{symbol:'C',rootPitchClass:0,bassPitchClass:0,pitchClasses:[0,4,7],resolvedMidiNotes:[...record.midis],
     extensions:{...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}}});
   const f=await open('fifths');
@@ -1099,7 +1135,7 @@ async function fifthsOpenC(capo=0) {
   f.call('importHarmony',{text:JSON.stringify(doc)});
   assert.equal(f.w.eval('state').capo,capo);
   assert.deepEqual(fingeredOut(f),record);
-  return {f,record};
+  return {f,record,doc};
 }
 const transposeCard=(f,pc)=>{
   f.w.document.getElementById('transposeTargetTonic').value=String(pc);
@@ -1158,6 +1194,20 @@ test('under a capo a hosted fifths transpose moves the fingering in the sounding
   await settle();
   assert.deepEqual(fingeredOut(f),record);
   assert.equal(firstSlot(f).capoBakedIn,true);
+});
+
+test('past the last fret Tonnetz and Circle of Fifths re-finger a shape alike',async()=>{
+  // C and E at the 15th and 14th frets, up a tone: past the last fret, so both re-finger D and F# at the 7th.
+  const {f,doc}=await fifthsOpenC(0,{midis:[60,64],frets:[null,15,14,null,null,null]});
+  const want={v:1,midis:[62,66],frets:[null,null,null,7,7,null],key:'2,6,9/2'};
+  transposeCard(f,(f.w.eval('state').tonicPc+2)%12);
+  await settle();
+  assert.deepEqual(fingeredOut(f),want,'fifths');
+  assert.deepEqual(firstSlot(f).frets,want.frets);
+  const t=await receive('tonnetz',doc);
+  t.w.document.querySelector('[data-td-shift="2"]').click();
+  await settle();
+  assert.deepEqual(fingeredOut(t),want,'tonnetz');
 });
 
 test('a keyboard-only fingering moves by semitones in all three editors, with no octave jump',async()=>{

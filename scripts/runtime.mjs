@@ -62,7 +62,7 @@ export function runtime(app) {
       `        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);
       } else if (slot.hostVoiced && Array.isArray(slot.midis) && slot.midis.length) {
         slot.midis = slot.midis.map(m => Math.round(m) + delta);
-        const mapped = mapMidisToFretsGlobal(slot.midis);
+        const mapped = hostMapFrets(slot.midis);
         slot.frets = mapped.frets;
         slot.unplayableNotes = mapped.unplayable;
         slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);

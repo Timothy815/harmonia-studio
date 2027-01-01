@@ -1,6 +1,12 @@
   // Circle of Fifths runs at the top level of its page script, so these hooks follow its DOMContentLoaded handler.
   // A chord fingered in Circle of Fifths plays its fingered notes; receiveFingerings restores its frets.
   const fingered=chord=>Boolean(chord?.extensions?.harmonia?.fingered);
+  // Hosted chords take the shared fretboard mapper's shape, as Cube Dance and Tonnetz do; notes no
+  // six-string shape holds fall back to the native mapper, which lists the ones it cannot place.
+  const hostMapFrets=midis=>{
+    const frets=Harmonia.fingering.mapFrets(midis);
+    return frets ? {frets,unplayable:[]} : mapMidisToFretsGlobal(midis);
+  };
   // A hosted import plays every chord's resolvedMidiNotes exactly, as Cube Dance and Tonnetz do.
   // The importer locks those pitches as literal; unlock them so the chord stays editable, and mark
   // the slot hostVoiced so CAGED re-voicing keeps it until the user changes that chord.
@@ -12,7 +18,7 @@
       const midis=chord?.resolvedMidiNotes;
       // As played chords keep the importer's imported_exact path and their recorded notes.
       if (!Array.isArray(midis) || !midis.length || chord.asPlayed || slot.performanceSource==='imported_exact') continue;
-      const mapped=mapMidisToFretsGlobal(midis);
+      const mapped=hostMapFrets(midis);
       Object.assign(slot,{midis:midis.map(Math.round),frets:mapped.frets,unplayableNotes:mapped.unplayable,
         performanceSource:'native',importedNoteEvents:null,literalPitchLocked:false,literalMidis:null,
         capoBakedIn:true,customVoicing:fingered(chord),voicingMode:'exact_midi',hostVoiced:true});
@@ -104,9 +110,10 @@
     const keyboard=hostKeyboardOnly(slot);
     const fretted=!keyboard && Array.isArray(slot.frets) && slot.frets.some(f=>f!==null && f!==undefined) && !(slot.unplayableNotes||[]).length;
     const midis=slot.midis.map(m=>Math.round(m)+from);
+    // Only the notes and frets are kept; the export names the chord from the slot's own root and pitch classes.
     const moved=Harmonia.fingering.transpose({v:1,midis,frets:fretted ? slot.frets.map(f=>f===null || f===undefined ? null : f+from) : null,
       key:Harmonia.fingering.chordKey(midis,midis[0])},delta);
-    const mapped=moved.frets ? {frets:moved.frets,unplayable:[]} : mapMidisToFretsGlobal(moved.midis);
+    const mapped=moved.frets ? {frets:moved.frets,unplayable:[]} : hostMapFrets(moved.midis);
     const written=mapped.frets.every(f=>f===null || f>=capo), to=written ? capo : 0, frame=from-to;
     Object.assign(slot,{midis:moved.midis.map(m=>m-to),frets:mapped.frets.map(f=>f===null ? null : f-to),
       unplayableNotes:mapped.unplayable.map(m=>m-to),capoBakedIn:!written});
@@ -384,7 +391,7 @@
       for (const {slot,startTick,secKey} of CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements) {
         const f=SECTION_KEYS.includes(secKey) && map.get(startTick);
         if (!f) continue;
-        const mapped=f.frets ? {frets:f.frets,unplayable:[]} : mapMidisToFretsGlobal(f.midis);
+        const mapped=f.frets ? {frets:f.frets,unplayable:[]} : hostMapFrets(f.midis);
         const written=mapped.frets.every(x=>x===null || x>=capo);
         const shift=written ? capo : 0;
         Object.assign(slot,{customVoicing:true,midis:f.midis.map(m=>m-shift),frets:mapped.frets.map(x=>x===null ? null : x-shift)});
