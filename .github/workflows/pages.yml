@@ -2,7 +2,7 @@
 name: Pages
 on:
   push:
-    branches: [main, feature/circle-of-fifths-harmony]
+    branches: [main, fix/drone-drawer-cleanups]
   workflow_dispatch:
 permissions:
   contents: read
