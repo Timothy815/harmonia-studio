@@ -2,6 +2,7 @@
 // Run after starting the workspace server: node tests/tab-browser.mjs <playwright> [chromium]
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 const {chromium}=createRequire(import.meta.url)(process.argv[2] || 'playwright');
 const browser=await chromium.launch({executablePath:process.argv[3]});
 try {
@@ -10,7 +11,8 @@ try {
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>d.accept());
   page.setDefaultTimeout(25000);
-  await page.addInitScript(()=>{try{sessionStorage.clear();localStorage.clear()}catch{}});
+  // Fresh storage once: a reload keeps the workspace it saved.
+  await page.addInitScript(()=>{try{if(!sessionStorage.getItem('tabFresh')){sessionStorage.clear();localStorage.clear();sessionStorage.setItem('tabFresh','1')}}catch{}});
   await page.goto('http://127.0.0.1:8732/?workspace');
   await page.locator('#patterns .pstep').first().waitFor();
   const frame=()=>page.frameLocator('#editors iframe:not([hidden])');
@@ -25,6 +27,31 @@ try {
   await to('tab');
   const linked=await tabFrame().evaluate(()=>window.__HARMONIA_TAB__.editor.chords().length);
   assert.equal(linked,6,'the chord track carries the six shared chords');
+
+  // a host load is not an undoable step: undo leaves the chord track drawn as it sounds
+  const agree=()=>tabFrame().evaluate(()=>{
+    const t=window.__HARMONIA_TAB__, tracks=t.state.tracks.filter(x=>x.id==='harmonia-chords');
+    const drawn=tracks.flatMap(tr=>tr.measures.flatMap(m=>m.beats.flatMap(b=>b.notes.filter(n=>n?.chordId).map(n=>n.chordId))));
+    return {tracks:tracks.length,drawn:[...new Set(drawn)].sort(),sounding:[...new Set(t.editor.performance().noteEvents.map(n=>n.chordId))].sort(),
+      picture:JSON.stringify(tracks[0]?.measures)};
+  });
+  const loadedPicture=await agree();
+  assert.equal(loadedPicture.tracks,1,'one chord track');
+  assert.deepEqual(loadedPicture.drawn,loadedPicture.sounding,'the chord track draws the chords it sounds');
+  await tabFrame().evaluate(()=>document.getElementById('undoBtn').click());
+  await page.waitForTimeout(300);
+  assert.deepEqual(await agree(),loadedPicture,'undo after a host load leaves the picture and the sound together');
+
+  // revisit x3 is stable
+  const snap=()=>tabFrame().evaluate(()=>JSON.stringify(window.__HARMONIA_TAB__.editor.snapshot()));
+  const chordTracks=()=>tabFrame().evaluate(()=>window.__HARMONIA_TAB__.state.tracks.filter(x=>x.id==='harmonia-chords').length);
+  const first=await snap();
+  for (let i=0;i<3;i++) {
+    await to('tonnetz');
+    await to('tab');
+    assert.equal(await snap(),first,'revisit '+(i+1)+' keeps the snapshot');
+    assert.equal(await chordTracks(),1,'revisit '+(i+1)+' keeps one chord track');
+  }
   await frame().locator('#playBtn').click();
   await page.waitForTimeout(800);
   assert.equal(await tabFrame().evaluate(()=>window.__HARMONIA_TAB__.editor.playing()),true,'Tablature plays the chord track');
@@ -226,6 +253,34 @@ try {
   assert.equal(meterAfter.mode,'generated','the groove stays generated through the meter change');
   assert.equal(meterAfter.bank,meterBefore.bank,'the pattern bank survives the meter change');
   assert.ok(meterAfter.bars>=meterAfter.chordBars,'the groove covers the new length: '+meterAfter.bars+' of '+meterAfter.chordBars);
+
+  // save and reopen keeps drums, bass and lead
+  await tabFrame().evaluate(()=>document.getElementById('autoBassTrackBtn').click());
+  const project=()=>tabFrame().evaluate(()=>{
+    const t=window.__HARMONIA_TAB__;
+    return {tracks:JSON.parse(JSON.stringify(t.state.tracks)),notes:t.performanceEvents(),export:t.editor.performance(),
+      midi:Array.from(TablatureFileExchange.buildMidiFromProject({scope:'all'}))};
+  });
+  const saved=await project();
+  assert.ok(saved.tracks.some(x=>x.type==='bass'),'an auto-bass track');
+  assert.ok(saved.tracks.some(x=>x.id==='lead_t5') && saved.tracks.some(x=>x.id==='drums_t5'),'the lead and the groove');
+  await page.click('#fileMenu');
+  await page.evaluate(()=>{document.getElementById('harmonyFiles').open=true});
+  const dl=page.waitForEvent('download');
+  await page.click('#saveHarmony');
+  const file=JSON.parse(readFileSync(await (await dl).path(),'utf8'));
+  assert.equal(file.head.natives.tab.snapshot.v,1,'the project file carries Tablature\'s snapshot');
+  await page.reload();
+  await page.locator('#patterns .pstep').first().waitFor();
+  await page.waitForTimeout(1000);
+  await to('tab');
+  const reopened=await project();
+  assert.deepEqual(reopened.tracks.map(x=>x.id),saved.tracks.map(x=>x.id),'the track list comes back');
+  assert.deepEqual(reopened.tracks,saved.tracks,'every track comes back as it was');
+  assert.deepEqual(reopened.notes,saved.notes,'every note comes back');
+  assert.deepEqual(reopened.export,saved.export,'the chord track exports the same');
+  assert.deepEqual(reopened.midi,saved.midi,'the MIDI export is the same');
+  assert.equal(await chordTracks(),1,'one chord track after the reload');
 
   assert.deepEqual(errors,[]);
   console.log('tab-browser: ok');

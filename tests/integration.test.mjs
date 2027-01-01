@@ -1530,7 +1530,7 @@ test('tab runtime is hosted and isolated',async()=>{
   assert.equal(ready.app,'tab');
   assert.equal(ready.value.version,'3.3.0');
   assert.equal(h.call('summary').playing,false);
-  assert.equal(typeof h.call('snapshot').schemaVersion,'string');
+  assert.equal(typeof h.call('snapshot').native.schemaVersion,'string');
   assert.equal(Object.keys(h.w.localStorage).filter(k=>k.startsWith('tablature_')).length,0);
 });
 

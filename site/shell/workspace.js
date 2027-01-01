@@ -472,7 +472,7 @@
     const data=kind==='original' ? receipt.bytes :
       JSON.stringify(kind==='revision'?receipt.source.native:await channel.call(kind),null,2);
     const title=archived?'Original-'+(receipt.source?.title||'Cube Dance'):channel.status.title;
-    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':channel===circle?'fifths':'tonnetz');
+    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':channel===circle?'fifths':channel===tabEditor?'tab':'tonnetz');
   }
   function saveFile(data,title,suffix) {
     const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));

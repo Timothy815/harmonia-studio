@@ -189,9 +189,13 @@ export function runtime(app) {
     replace('        const allowHumanize = opts.deterministic ? false : !!state.humanize;','        const allowHumanize = hostExact(ev) || opts.deterministic ? false : !!state.humanize;');
     replace("        const allowSwing = opts.deterministic ? false : (safeFiniteNum(state.swing, 0, 0, 100) > 0 || state.drumGroove === 'blues');",
       "        const allowSwing = hostExact(ev) || opts.deterministic ? false : (safeFiniteNum(state.swing, 0, 0, 100) > 0 || state.drumGroove === 'blues');");
-    // Hosted, the page opens empty (no demo riff) and the shared progression wins over a late IndexedDB restore.
-    replace("      const idbJson = await loadFromIndexedDB();\n      if (idbJson && tryRestoreFromJson(idbJson)) loaded = true;",
-      "      const idbJson = await loadFromIndexedDB();\n      if (hostProgression) loaded = true;\n      else if (idbJson && tryRestoreFromJson(idbJson)) loaded = true;");
+    // Hosted, the page opens empty (no demo riff) and never autoloads the standalone's own saves: the
+    // workspace snapshot is the only source. Boot then has no await, so it is done before the bridge is ready.
+    replace("    storageAvailable = probeLocalStorage();\n    let loaded = false;\n",
+      "    storageAvailable = probeLocalStorage();\n    let loaded = false;\n    const hostedBoot = parent !== window && location.origin !== 'null' && !!location.hash.slice(1);\n");
+    replace("    // 1. Try primary localStorage\n    if (storageAvailable) {","    // 1. Try primary localStorage\n    if (storageAvailable && !hostedBoot) {");
+    replace("    // 3. Fallback to window.name (survives iframe refreshes in Google Sites)\n    if (!loaded) {","    // 3. Fallback to window.name (survives iframe refreshes in Google Sites)\n    if (!loaded && !hostedBoot) {");
+    replace("    // 4. Fallback to IndexedDB (async)\n    if (!loaded) {","    // 4. Fallback to IndexedDB (async)\n    if (!loaded && !hostedBoot) {");
     replace("      const ms = parseMarkup(PRESETS.smoke.markup, 6);\n      state.tracks = [makeTrack('t1', 'Lead Guitar', 'guitar', 'electric', ms)];",
       "      state.tracks = [makeTrack('t1', 'Lead Guitar', 'guitar', 'electric')];");
   } else if (app==='cube') {

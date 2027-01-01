@@ -280,11 +280,25 @@
   }
   // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js).
   const hostCids=Harmonia.chordIds.track();
+  // A host load is a new starting point, not an undoable step: Tablature's undo restores its tracks but
+  // not the progression, so undo past a load would draw one progression and sound another.
+  function freshHistory() {
+    undoStack.length=0;
+    redoStack.length=0;
+    updateUndoRedoBtns();
+  }
   const editor = {
     id:'tab', version:'3.3.0',
     title:()=>state.title, playing:()=>playback.playing,
-    // The native snapshot keeps the shared progression it was drawn from.
-    snapshot:()=>({...serializeProjectState(),hostShared:hostProgression?deepClone(hostProgression):null}),
+    // The native snapshot: Tablature's own saved project, carrying the shared progression it was drawn
+    // from in its extensions, and the cids it imported. handEdits is the chord track's hand edits, none yet.
+    // It has no savedAt (the workspace head dates it), so the same project always gives the same snapshot.
+    snapshot() {
+      const native=deepClone(serializeProjectState());
+      delete native.savedAt;
+      native.exchangeMeta.extensions={...native.exchangeMeta.extensions,harmonia:{hostShared:hostProgression?deepClone(hostProgression):null}};
+      return {v:1,native,cids:hostCids.save(),handEdits:{}};
+    },
     // The shared progression with the chord part's notes linked to their chords, as Cube Dance exports it.
     // Tablature's own tracks never enter it.
     performance() {
@@ -319,13 +333,22 @@
       asPlayed:!!c.asPlayed,style:'tab',symbol:String(c.symbol||'')})),
     load(text) {
       const doc=JSON.parse(text);
-      // A native snapshot restores Tablature's whole project and the progression it was drawn from.
-      if (doc && Array.isArray(doc.tracks) && !doc.format) {
-        const {hostShared,hostCids:cids,...native}=doc;
+      // A native snapshot restores Tablature's whole project through its own restore, as its boot does,
+      // then the progression it was drawn from. The chord track comes back with it and is redrawn in place.
+      if (doc?.v===1 && doc.native && typeof doc.native==='object') {
+        const native=deepClone(doc.native), ext=native.exchangeMeta?.extensions;
+        const shared=ext?.harmonia?.hostShared||null;
+        if (ext) delete ext.harmonia;
         if (!tryRestoreFromJson(JSON.stringify(native))) throw Error('tab declined snapshot');
-        hostProgression=hostShared||null;
+        hostProgression=shared;
+        // The head's cids when the workspace passes them, else the snapshot's own.
+        const cids=Array.isArray(doc.hostCids) ? doc.hostCids : doc.cids;
         if (Array.isArray(cids)) hostCids.restore(cids); else hostCids.remember(hostProgression);
-        renderPart();
+        syncTrackMeasureLengths();
+        clampSelection();
+        syncControlsFromState();
+        if (hostProgression) renderPart(); else renderAll();
+        freshHistory();
         return;
       }
       // Tablature's own tracks and their exact notes survive a new progression, read before it arrives.
@@ -350,6 +373,7 @@
       slideOwned(before,oldChords,slideChords(doc),fromTs);
       renderPart();
       syncControlsFromState();
+      freshHistory();
     },
     setPatterns() { if (hostProgression) renderPart(); },
     // The drawer's meter: each chord takes its new length, the chords re-lay end to end, and the

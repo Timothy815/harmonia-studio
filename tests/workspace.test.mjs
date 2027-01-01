@@ -9,7 +9,7 @@ async function workspace(query,exercise,storage) {
   const dom=new JSDOM(readFileSync('site/index.html','utf8'),{url,runScripts:'outside-only'});
   const w=dom.window, origin=w.location.origin;
   const byId=id=>w.document.getElementById(id);
-  const errors=[], frames=[], circles=[], playback=[], sent=[];
+  const errors=[], frames=[], circles=[], tabs=[], playback=[], sent=[];
   const hostedFrames=new WeakMap();
   if(storage) w.sessionStorage.setItem(headKey,storage);
   Object.assign(w,{isSecureContext:true,TextEncoder,TextDecoder,File,structuredClone});
@@ -31,11 +31,11 @@ async function workspace(query,exercise,storage) {
         playback.push(structuredClone(data.value));
       setImmediate(()=>w.dispatchEvent(new w.MessageEvent('message',{origin,source:peer,data:structuredClone(data)})));
     }};
-    const app=['cube','fifths'].find(a=>frame.src.includes(a+'.html')) || 'tonnetz';
+    const app=['cube','fifths','tab'].find(a=>frame.src.includes(a+'.html')) || 'tonnetz';
     const editor=host(app,{url:frame.src,parent});
     hostedFrames.set(frame,editor);
-    // Circle of Fifths frames stay out of the Cube Dance and Tonnetz count.
-    (app==='fifths'?circles:frames).push(editor);
+    // Circle of Fifths and Tablature frames stay out of the Cube Dance and Tonnetz count.
+    (app==='fifths'?circles:app==='tab'?tabs:frames).push(editor);
     peer.postMessage=async(data,targetOrigin)=>{
       assert.equal(targetOrigin,origin);
       if(data.type==='request') sent.push(structuredClone(data));
@@ -57,10 +57,10 @@ async function workspace(query,exercise,storage) {
   try {
     for(const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src').split('?')[0],'utf8'));
     await settle();
-    await exercise({w,frames,circles,byId,click,settle,editors,errors,playback,sent,
+    await exercise({w,frames,circles,tabs,byId,click,settle,editors,errors,playback,sent,
       visible:()=>hostedFrames.get(editors.querySelector('iframe:not([hidden])'))});
   } finally {
-    for(const editor of [...frames,...circles]) (await editor).close();
+    for(const editor of [...frames,...circles,...tabs]) (await editor).close();
     w.close();
   }
 }
@@ -317,6 +317,23 @@ test('overlapping switch requests run in order',()=>workspace('',async({w,frames
   assert.equal(w.Harmonia.project.view.editor,'tonnetz');
   assert.deepEqual(chords(await frames[1]),chords(cube));
   assert.equal(w.Harmonia.sync.head().revision,1);
+  assert.deepEqual(errors,[]);
+}));
+
+test('the project file carries Tablature\'s native snapshot once it has been opened',()=>workspace('',async({w,frames,tabs,click,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<2;i++) cube.click('#btnAddCurrent');
+  await click('tab');
+  assert.equal(tabs.length,1);
+  let saved;
+  w.Blob=class{constructor(parts){saved=parts.join('')}};
+  w.URL.createObjectURL=()=>'blob:x';
+  w.URL.revokeObjectURL=()=>{};
+  await click('saveHarmony');
+  const snapshot=JSON.parse(saved).head.natives.tab?.snapshot;
+  assert.equal(snapshot?.v,1,'a versioned Tablature snapshot');
+  assert.deepEqual(Object.keys(snapshot).sort(),['cids','handEdits','native','v']);
+  assert.equal(snapshot.native.tracks.filter(t=>t.id==='harmonia-chords').length,1,'with its one chord track');
   assert.deepEqual(errors,[]);
 }));
 
