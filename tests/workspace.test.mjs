@@ -507,3 +507,30 @@ test('the meter control reaches the active editor with converted lengths',()=>wo
   assert.deepEqual(JSON.parse(JSON.stringify(w.Harmonia.patternStore.meter)),[3,4]);
   assert.deepEqual(errors,[]);
 }));
+
+test('fifths half-bar chords keep their 4/4 pattern through repeated meter round trips',()=>workspace('',async({w,frames,circles,click,settle,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<2;i++) cube.click('#btnAddCurrent');
+  await click('fifths');
+  const fifths=await circles[0];
+  await new Promise(r=>setTimeout(r,700));
+  // A half bar set in Circle of Fifths itself is kept in bars, not in synced ticks.
+  const slot=fifths.w.eval('state').sections.A[0];
+  slot.bars=0.5; delete slot.sourceDurationTicks; delete slot.durationTicksOverride;
+  const store=w.Harmonia.patternStore;
+  const list=chords(fifths), id=exported(fifths).chords[0].id;
+  assert.equal(exported(fifths).chords[0].durationTicks,1920,'Circle of Fifths holds a half bar');
+  store.setPattern(id,w.Harmonia.patterns.preset('campfire'));
+  assert.equal(store.entry(id).pattern.presetId,'campfire');
+  const start=JSON.stringify(store.entry(id).pattern);
+  await new Promise(r=>setTimeout(r,900));
+  for(let i=0;i<3;i++) {
+    await w.Harmonia.applyMeter([3,4]);
+    await settle();
+    await w.Harmonia.applyMeter([4,4]);
+    await settle();
+    assert.equal(JSON.stringify(store.entry(id).pattern),start,'round trip '+(i+1)+' restores the pattern');
+  }
+  assert.ok(list.length>=2);
+  assert.deepEqual(errors,[]);
+}));

@@ -27,7 +27,9 @@
         chords.forEach(c => {
           if (!entries.has(c.id)) entries.set(c.id, fresh(c, prev));
           prev = entries.get(c.id);
-          if (prev.orig && prev.setTicks != null && c.durationTicks != null && c.durationTicks !== prev.setTicks) delete prev.orig;
+          // The first length an editor reports after a meter change is the one it set (Circle of Fifths keeps bars, not beats).
+          if (prev.orig && prev.setTicks === undefined && c.durationTicks != null) prev.setTicks = c.durationTicks;
+          else if (prev.orig && prev.setTicks != null && c.durationTicks != null && c.durationTicks !== prev.setTicks) delete prev.orig;
         });
         changed();
       },
@@ -49,7 +51,7 @@
             if (!e.orig) e.orig = {pattern: clone(e.pattern), beats: beats[i]};
             e.pattern = conform(e.orig.pattern, to);
           }
-          if (e) e.setTicks = b * PPQ;
+          if (e) e.setTicks = undefined;
           return {id: c.id, beats: b};
         });
         meter = to;
