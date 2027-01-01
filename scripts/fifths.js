@@ -68,7 +68,8 @@
   }
   // The shared pattern drawer replaces the native rhythm card (the drawer sets each chord's pattern).
   document.head.appendChild(Object.assign(document.createElement('style'),{id:'hostRhythmStyle',textContent:'#rhythmCard,#rhythmModal{display:none !important}'}));
-  // The capo the playback plan and the exact resolver use.
+  // The capo the playback plan and the exact resolver use. It is the shared capo: a progression that
+  // carries one sets it on load (extensions.harmonia.capo), and the export carries it back.
   const hostCapo=()=>Math.min(7,Math.max(0,state.capo||0));
   const hostPlacements=()=>CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements
     .filter(cp=>SECTION_KEYS.includes(cp.secKey) && slotMidis(cp.slot,hostCapo()).length);
@@ -405,7 +406,7 @@
       const linked=new Set([...links.values()].flat());
       const mse={...editable,chords:editable.chords.map(c=>links.get(c.id)?.length?{...c,noteEventIds:links.get(c.id)}:c),
         noteEvents:[...(editable.noteEvents||[]),...(complete.noteEvents||[]).filter(n=>linked.has(n.id))]};
-      return hostWriteBack(hostSounding(mse));
+      return Harmonia.fingering.withCapo(hostWriteBack(hostSounding(mse)),hostCapo());
     },
     load(text) {
       const doc=JSON.parse(text);
@@ -418,6 +419,12 @@
       const keyed=Array.isArray(doc?.sections) ? {...doc,sections:doc.sections.map((s,i)=>({...s,key:SECTION_KEYS[i]||'S'+(i+1)}))} : doc;
       const result=CircleOfFifthsFileExchange.commitImportTransaction(JSON.stringify(keyed),{importMode:'replace'});
       if (!result.ok) throw Error(result.error || 'fifths declined import');
+      // The shared capo wins over a native one; without it the native capo stays.
+      if (doc?.extensions?.harmonia?.capo!==undefined) {
+        state.capo=Harmonia.fingering.capoOf(doc);
+        const select=document.getElementById('capoSelect');
+        if (select) select.value=String(state.capo);
+      }
       ({sections:hostSections,extras:hostExtras}=hostSectionsFrom(doc));
       hostVoice(doc);
     },

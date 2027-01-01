@@ -701,7 +701,9 @@ test('a fingering sounds the same notes on every path at any capo',async()=>{
   every(h,record.midis);
   const sendTo=async(n,doc=exported)=>{
     const shared=JSON.parse(JSON.stringify(Harmonia.harmonySync.progression(doc)));
+    // The capo is shared: the progression carries the receiver's capo (extensions.harmonia.capo).
     shared.extensions.circleOfFifths.capo=n;
+    shared.extensions.harmonia={...shared.extensions.harmonia,capo:n};
     const x=await open('fifths');
     x.call('activate');
     x.call('importHarmony',{text:JSON.stringify(shared)});

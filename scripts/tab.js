@@ -5,7 +5,8 @@
   // transport (buildMasterTimeline, via initRun) and the MIDI export (buildMidiBytes) play
   // chordPart in place of the chord track's beats. Tablature's own tracks play their own notes.
   // var, not let: patched standalone code may call these before this hook has run.
-  var CHORD_TRACK='harmonia-chords', hostProgression=null, chordPart=[];
+  var CHORD_TRACK='harmonia-chords', hostProgression=null, chordPart=[], hostFlags=[];
+  const CAPO_MARK='Capo above this shape; fingering changed to keep the sound';
   // The single linked chord track, created on demand at the top of the track list.
   function chordTrack() {
     let track=state.tracks.find(t=>t.id===CHORD_TRACK);
@@ -43,27 +44,66 @@
     chordPart=rows;
     drawPart();
   }
+  // Each chord's shape on the chord track, frets low E to high E above the capo. A fingered chord keeps
+  // its record's frets, moved under the capo; one the capo passes, or an unfingered one, takes the
+  // lowest playable shape of its sounding notes. The record and the sound are never changed here.
+  function shapes(track) {
+    const capo=track.type==='bass'?0:Number(state.capo||0);
+    const low=[...getTrackTuning(track).midi].reverse(), lifted=low.map(m=>m+capo);
+    const standard=low.join()==='40,45,50,55,59,64', out=new Map();
+    hostFlags=[];
+    sharedChords().forEach((chord,i)=>{
+      const rec=chord.extensions?.harmonia?.fingered;
+      let frets=null;
+      if (standard && Array.isArray(rec?.frets) && rec.frets.length===low.length) {
+        frets=rec.frets.map(f=>f===null||f===undefined?null:f-capo);
+        if (frets.some(f=>f!==null && f<0)) { frets=null; hostFlags.push(i+1); }
+      }
+      frets||=Harmonia.fingering.mapFrets(sounding(chord),{strings:lifted,maxFret:15});
+      if (frets) out.set(chord.id,frets);
+    });
+    return {byChord:out,lifted};
+  }
+  // The capo marker beside Tablature's capo control, naming the chords re-fingered under it.
+  function showFlags() {
+    const select=document.getElementById('capoSelect');
+    let flag=document.getElementById('hostCapoFlag');
+    if (!flag && select) {
+      flag=Object.assign(document.createElement('span'),{id:'hostCapoFlag'});
+      flag.style.cssText='font-size:11px;margin:0 6px;opacity:.85;align-self:center';
+      select.after(flag);
+    }
+    if (!flag) return;
+    flag.textContent=hostFlags.length ? (hostFlags.length>1?'Chords ':'Chord ')+hostFlags.join(', ')+': '+CAPO_MARK : '';
+    flag.hidden=!hostFlags.length;
+  }
   // The written picture of the chord part, on the 48-per-quarter tab grid (20 ticks per step).
   // Onsets within an eighth of a group's first note (a strum's spread) share one beat. Display only.
   function drawPart() {
     if (!hostProgression) return;
     const track=chordTrack(), meta=ensureExchangeMeta();
     const sorted=[...chordPart].sort((a,b)=>a.startTick-b.startTick || a.midi-b.midi);
-    const display=[];
+    const {byChord,lifted}=shapes(track), display=[];
+    // A note sits on its shape's string; Tablature's own import keeps those frets (preserve_tab).
+    const place=row=>{
+      const frets=byChord.get(row.cid), s=frets ? frets.findIndex((f,i)=>f!==null && lifted[i]+f===row.midi) : -1;
+      return s<0 ? {string:null,fret:null} : {string:lifted.length-s,fret:frets[s]};
+    };
     let head=null, at=0;
     sorted.forEach((row,i)=>{
       if (head===null || row.startTick-head>=120) { head=row.startTick; at=Math.round(head/MSE_TICK_SCALE)*MSE_TICK_SCALE; }
       const end=Math.round((row.startTick+row.durationTicks)/MSE_TICK_SCALE)*MSE_TICK_SCALE;
       display.push({id:'hc_'+i,trackId:CHORD_TRACK,chordId:row.cid,startTick:at,durationTicks:Math.max(MSE_TICK_SCALE,end-at),
-        midi:row.midi,velocity:row.velocity,channel:0,role:'melody_harmony',origin:'pattern',string:null,fret:null,articulation:''});
+        midi:row.midi,velocity:row.velocity,channel:0,role:'melody_harmony',origin:'pattern',...place(row),articulation:''});
     });
     const totalTicks=Math.max(0,...sharedChords().map(c=>(c.startTick||0)+(c.durationTicks||0)));
-    const built=ImportTransaction.buildMeasuresFromNotes(display,track,state.timeSig,meta.sections||[],{totalTicks});
+    const built=ImportTransaction.buildMeasuresFromNotes(display,track,state.timeSig,meta.sections||[],{totalTicks,fingeringMode:'preserve_tab'});
     track.measures=built.measures;
     meta.performanceEvents=(meta.performanceEvents||[]).filter(e=>e.trackId!==CHORD_TRACK).concat(display);
     meta.unresolvedNotes=(meta.unresolvedNotes||[]).filter(e=>e.trackId!==CHORD_TRACK);
     syncTrackMeasureLengths();
     renderAll();
+    showFlags();
   }
   // The chord track's sounding rows, or null for any track that plays its own notes.
   const hostedRows=trackId=>hostProgression && trackId===CHORD_TRACK ? chordPart : null;
@@ -100,7 +140,15 @@
       });
       mse.chords=mse.chords.map(c=>links.has(c.id)?{...c,noteEventIds:links.get(c.id)}:c);
       mse.noteEvents=[...(mse.noteEvents||[]).filter(n=>!n.chordId),...notes];
-      return mse;
+      // The capo is shared; the chord part already sounds the records, so it shifts nothing.
+      return Harmonia.fingering.withCapo(mse,state.capo);
+    },
+    // Each fingered chord's record, as it arrived: a shape re-fingered under the capo is display only.
+    fingerings:()=>[...Harmonia.fingering.collect(hostProgression)].map(([startTick,fingered])=>({startTick,fingered})),
+    receiveFingerings(map) {
+      if (!hostProgression || !map?.size) return;
+      Harmonia.fingering.attach(hostProgression,[...map].map(([startTick,fingered])=>({startTick,fingered})));
+      renderPart();
     },
     // The shared chords, in the shape Circle of Fifths gives them.
     chords:()=>sharedChords().map(c=>({id:c.id,startTick:c.startTick||0,durationTicks:c.durationTicks||0,midi:sounding(c),
@@ -125,6 +173,7 @@
       const result=ImportTransaction.commit({...doc,tracks:[{id:CHORD_TRACK,name:'Chords (linked)',role:'guitar',channel:0}],noteEvents:[],chords},
         {mode:'replace',trackMap:{[CHORD_TRACK]:'new_guitar'}});
       if (!result.ok) throw Error(result.error || 'tab declined import');
+      state.capo=Harmonia.fingering.capoOf(doc);
       hostProgression=deepClone(doc);
       const imported=chordTrack();
       imported.name='Chords (linked)';
@@ -147,5 +196,11 @@
     },
     arm() {}
   };
+  // The shared capo offers every fret to 7, and a capo change redraws the chord track's shapes. The
+  // listener bubbles to the document, so it runs after Tablature's own sets state.capo.
+  const capoSelect=document.getElementById('capoSelect');
+  if (capoSelect && !capoSelect.querySelector('option[value="6"]'))
+    capoSelect.querySelector('option[value="7"]')?.before(Object.assign(document.createElement('option'),{value:'6',textContent:'Capo 6'}));
+  document.addEventListener('change',e=>{ if (e.target?.id==='capoSelect' && hostProgression) drawPart(); });
   // Test and diagnostics handle. hostAudio is declared by the bridge, after this hook.
-  window.__HARMONIA_TAB__={editor,chordTrack,hostedRows,get chordPart(){return chordPart},get hostAudio(){return hostAudio},get playback(){return playback}};
+  window.__HARMONIA_TAB__={editor,chordTrack,hostedRows,get chordPart(){return chordPart},get hostAudio(){return hostAudio},get playback(){return playback},get flags(){return hostFlags}};

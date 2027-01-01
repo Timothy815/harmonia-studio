@@ -95,3 +95,17 @@ test('keyboard-only fingerings shift by semitones',()=>{
   assert.deepEqual(J(d),{v:1,midis:[55,59,62],frets:null,key:'2,7,11/7'});
   assert.deepEqual(J(F.transpose(cShape,12)),{...J(cShape),midis:cShape.midis.map(m=>m+12),frets:[null,15,14,12,13,12]});
 });
+
+test('the shared capo reads 0 when missing and clamps to 0..7',()=>{
+  const m={chords:[],extensions:{harmonia:{patterns:null}}};
+  assert.equal(F.capoOf({}),0);
+  assert.equal(F.capoOf(null),0);
+  assert.equal(F.capoOf(F.withCapo(m,3)),3);
+  assert.equal(F.capoOf(F.withCapo(m,9)),7);
+  assert.equal(F.capoOf(F.withCapo(m,-2)),0);
+  // A new document: the original and its other extensions are untouched.
+  const c=F.withCapo(m,3);
+  assert.notEqual(c,m);
+  assert.equal(m.extensions.harmonia.capo,undefined);
+  assert.equal(c.extensions.harmonia.patterns,null);
+});

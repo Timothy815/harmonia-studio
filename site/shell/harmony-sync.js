@@ -12,7 +12,9 @@
     const patterns=JSON.stringify(mse?.extensions?.harmonia?.patterns??null);
     // The meter joins only when it is not 4/4, so 4/4 progressions keep their digests.
     const m=globalThis.Harmonia?.meter?.fromExchange(mse)||[4,4];
-    return JSON.stringify([sections,chords,notes,patterns,...(m[0]===4&&m[1]===4?[]:[m])]);
+    // Likewise the capo joins only when it is not 0.
+    const capo=globalThis.Harmonia?.fingering?.capoOf(mse)||0;
+    return JSON.stringify([sections,chords,notes,patterns,...(m[0]===4&&m[1]===4?[]:[m]),...(capo?[capo]:[])]);
   }
   // Notes rendered from chords belong to one editor's groove and instrument; each editor renders its own.
   function progression(mse) {

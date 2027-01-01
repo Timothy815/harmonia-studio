@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../site/shared/exchange/session.js';
 import '../site/shell/harmony-sync.js';
 import '../site/shell/meter.js';
+import '../site/shell/fingering.js';
 
 const store=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v))}};
 const chord=(start,midi)=>({id:'c'+Math.random(),startTick:start,durationTicks:960,symbol:'C',resolvedMidiNotes:midi});
@@ -248,4 +249,12 @@ test('leave publishes a meter-only change as music',async()=>{
   await sync.leave('cube',cube.call);
   assert.equal(sync.head().revision,2);
   assert.ok(!sync.head().patternOnly);
+});
+
+test('digest carries the capo only when it is not 0',()=>{
+  const {digest}=create(), base=mse([60,64]);
+  const capo=n=>Harmonia.fingering.withCapo(base,n);
+  assert.equal(digest(capo(0)),digest(base));
+  assert.notEqual(digest(capo(2)),digest(base));
+  assert.notEqual(digest(capo(2)),digest(capo(3)));
 });
