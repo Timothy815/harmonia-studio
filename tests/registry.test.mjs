@@ -5,10 +5,10 @@ import {runInNewContext} from 'node:vm';
 
 const H={};
 runInNewContext(readFileSync('site/shell/registry.js','utf8'),{Harmonia:H,crypto});
-test('registry identifies all eight tools and only two available runtimes',()=>{
+test('registry lists runtimes tonnetz,cube,fifths',()=>{
   assert.equal(H.registry.groups.length,5);
   assert.equal(new Set(H.registry.tools.map(t=>t.id)).size,8);
-  assert.equal(H.registry.tools.filter(t=>t.runtime).map(t=>t.id).join(','),'tonnetz,cube');
+  assert.equal(H.registry.tools.filter(t=>t.runtime).map(t=>t.id).join(','),'tonnetz,cube,fifths');
   for(const tool of H.registry.tools) assert.ok(Object.isFrozen(tool));
 });
 test('project identity survives rename, selection and editor updates',()=>{

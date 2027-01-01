@@ -67,7 +67,9 @@
     const heartbeat=setInterval(()=>{if(hostAudio.active) notify()},500);
     window.addEventListener('pagehide',()=>clearInterval(heartbeat),{once:true});
     const operations={
-      summary, snapshot:editor.snapshot, export:editor.performance,
+      summary, snapshot:editor.snapshot,
+      // Fingered chords travel on the shared chord (site/shell/fingering.js).
+      export:()=>editor.fingerings ? Harmonia.fingering.attach(editor.performance(),editor.fingerings()) : editor.performance(),
       activate() {
         hostAudio.active=true;
         window.dispatchEvent(new Event('resize'));
@@ -78,6 +80,11 @@
       panic() {hostAudio.stop();return summary()},
       // Replace the progression through the editor's own importer (docs/NATIVE_SYNC.md).
       chords:()=>editor.chords(),
+      // Room the shared drawer leaves below the transport row, in this editor's viewport.
+      layout() {
+        const top=editor.transport?.()?.getBoundingClientRect().top;
+        return {reserve:Number.isFinite(top) && top>=innerHeight/2 ? Math.max(0,Math.ceil(innerHeight-top)) : 0};
+      },
       setPatterns({byChord,swing,silent}) {
         const plain=v=>v && typeof v==='object' && !Array.isArray(v);
         if (silent!==undefined && typeof silent!=='boolean') throw Error('Invalid patterns');
@@ -104,6 +111,7 @@
       importHarmony({text}) {
         if (typeof text!=='string' || text.length>8388608) throw Error('Invalid import');
         editor.load(text);
+        editor.receiveFingerings?.(Harmonia.fingering.collect(JSON.parse(text)));
         changed();
         return summary();
       }

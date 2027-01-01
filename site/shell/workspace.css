@@ -6,7 +6,7 @@
 [data-group="Rhythm"] { --accent:#ffbe86 }
 [data-group="Sound"] { --accent:#c8acff }
 [data-group="Explore"] { --accent:#f7acc9 }
-#workspace { background:#11151e; font-size:12px; z-index:2; flex:none }
+#workspace { background:#11151e; font-size:12px; z-index:4; flex:none }
 #workspace nav,#brand,#tools,#actions,#groups,#workspace nav button {
   display:flex; align-items:center; gap:5px; flex:none; white-space:nowrap
 }
@@ -82,7 +82,7 @@
 }
 @media(max-width:359px) {
   #workspace nav>button { padding:3px; min-width:32px }
-  #workspaceMenu::after { display:none }
+  #workspaceMenu::after,#editorMenu::after { display:none }
   #single { font-size:12px; padding-left:3px }
 }
 #patterns { flex:none; background:#11151e; border-top:1px solid var(--line); font-size:12px; color:#d2d9e6; position:relative; z-index:3 }
@@ -90,7 +90,7 @@
 .phead { display:flex; align-items:center; gap:10px; padding:5px 8px }
 .pswing { margin-left:auto; display:flex; align-items:center; gap:4px }
 .pswing input { width:110px }
-.pbody { position:absolute; left:0; right:0; bottom:100%; box-sizing:border-box; max-height:42dvh; overflow:auto; padding:8px; background:#11151e; border-top:1px solid var(--line); box-shadow:0 -8px 18px rgba(0,0,0,.45) }
+.pbody { position:absolute; left:0; right:0; bottom:calc(100% + var(--drawer-reserve, 0px)); box-sizing:border-box; max-height:min(42dvh, calc(100dvh - var(--drawer-above, 0px) - var(--drawer-reserve, 0px))); overflow:auto; padding:8px; background:#11151e; border-top:1px solid var(--line); box-shadow:0 -8px 18px rgba(0,0,0,.45) }
 .pcards { display:flex; gap:5px; overflow-x:auto; padding-bottom:6px }
 .pcard { flex:none; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:6px; background:#191f2b; min-width:84px }
 .pcard.sel { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }

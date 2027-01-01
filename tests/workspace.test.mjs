@@ -9,7 +9,7 @@ async function workspace(query,exercise,storage) {
   const dom=new JSDOM(readFileSync('site/index.html','utf8'),{url,runScripts:'outside-only'});
   const w=dom.window, origin=w.location.origin;
   const byId=id=>w.document.getElementById(id);
-  const errors=[], frames=[], playback=[];
+  const errors=[], frames=[], circles=[], playback=[];
   const hostedFrames=new WeakMap();
   if(storage) w.sessionStorage.setItem(headKey,storage);
   Object.assign(w,{isSecureContext:true,TextEncoder,TextDecoder,File,structuredClone});
@@ -31,9 +31,11 @@ async function workspace(query,exercise,storage) {
         playback.push(structuredClone(data.value));
       setImmediate(()=>w.dispatchEvent(new w.MessageEvent('message',{origin,source:peer,data:structuredClone(data)})));
     }};
-    const editor=host(frame.src.includes('cube.html')?'cube':'tonnetz',{url:frame.src,parent});
+    const app=['cube','fifths'].find(a=>frame.src.includes(a+'.html')) || 'tonnetz';
+    const editor=host(app,{url:frame.src,parent});
     hostedFrames.set(frame,editor);
-    frames.push(editor);
+    // Circle of Fifths frames stay out of the Cube Dance and Tonnetz count.
+    (app==='fifths'?circles:frames).push(editor);
     peer.postMessage=async(data,targetOrigin)=>{
       assert.equal(targetOrigin,origin);
       const {w:child}=await editor;
@@ -54,10 +56,10 @@ async function workspace(query,exercise,storage) {
   try {
     for(const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src').split('?')[0],'utf8'));
     await settle();
-    await exercise({w,frames,byId,click,settle,editors,errors,playback,
+    await exercise({w,frames,circles,byId,click,settle,editors,errors,playback,
       visible:()=>hostedFrames.get(editors.querySelector('iframe:not([hidden])'))});
   } finally {
-    for(const editor of frames) (await editor).close();
+    for(const editor of [...frames,...circles]) (await editor).close();
     w.close();
   }
 }
@@ -158,7 +160,7 @@ test('workspace routes actual editor messages and retains two independent transf
       const record=project.read(project.view.documentId);
       assert.equal(record.origin.relationship,'independent');
       assert.equal(record.origin.documentId,sourceId);
-      assert.equal(project.documents().length,i+2);
+      assert.equal(project.documents().filter(d=>d.app!=='fifths').length,i+2);
       const dest=await frames[i+1];
       dest.click('[data-td-shift="12"]');
       dest.click('#playSongBtn');
@@ -176,7 +178,7 @@ test('workspace routes actual editor messages and retains two independent transf
     byId('documents').dispatchEvent(new w.Event('change'));
     await settle();
     assert.equal(editors.querySelectorAll('iframe:not([hidden])').length,1);
-    assert.ok(!editors.children[1].hidden);
+    assert.ok(!editors.querySelectorAll('iframe:not([src*="fifths.html"])')[1].hidden);
     const first=await frames[1];
     assert.equal(first.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,72);
     assert.deepEqual(errors,[]);
@@ -184,7 +186,9 @@ test('workspace routes actual editor messages and retains two independent transf
 
 // Native harmony sync between Cube Dance and the linked Tonnetz (docs/NATIVE_SYNC.md).
 const exported=editor=>editor.w.__CUBEDANCE_STUDIO__?.buildMusicStudioExchange('performance') ??
+  editor.w.CircleOfFifthsFileExchange?.buildMusicStudioExchange({profile:'editable_progression'}) ??
   editor.w.TonnetzFileExchange.buildMusicStudioExchange();
+const timeline=editor=>JSON.parse(JSON.stringify(exported(editor).chords.map(c=>[c.symbol,c.startTick])));
 const chords=editor=>JSON.parse(JSON.stringify(exported(editor).chords.map(c=>c.resolvedMidiNotes)));
 test('a progression built in cube appears in tonnetz',()=>workspace('',async({w,frames,click,errors})=>{
   const cube=await frames[0];
@@ -209,6 +213,45 @@ test('an edit in tonnetz returns to cube',()=>workspace('',async({w,frames,click
   assert.deepEqual(errors,[]);
 }));
 
+test('fifths is synced and follows the head',()=>workspace('',async({w,frames,circles,click,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<3;i++) cube.click('#btnAddCurrent');
+  await click('fifths');
+  const fifths=await circles[0];
+  assert.equal(circles.length,1);
+  assert.ok(timeline(cube).length>=3);
+  assert.deepEqual(timeline(fifths),timeline(cube));
+  assert.deepEqual(chords(fifths),chords(cube));
+  assert.equal(w.Harmonia.project.view.editor,'fifths');
+  assert.deepEqual(errors,[]);
+}));
+
+test('a fifths edit reaches cube and tonnetz',()=>workspace('',async({w,frames,circles,click,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<3;i++) cube.click('#btnAddCurrent');
+  await click('fifths');
+  const fifths=await circles[0], state=fifths.w.eval('state');
+  state.activeSlotIndex=1;
+  const root=fifths.w.document.getElementById('rootSelect');
+  const rootPc=(state.sections.A[1].rootPc+2)%12;
+  root.value=String(rootPc);
+  root.dispatchEvent(new fifths.w.Event('change'));
+  const old=exported(cube).chords[1].symbol, edited=chords(fifths)[1];
+  assert.notEqual(exported(fifths).chords[1].symbol,old);
+  await click('cube');
+  assert.equal(w.Harmonia.sync.head().origin,'fifths');
+  // Editors spell the same chord their own way (Daug, D+); the root and the pitches travel exactly.
+  assert.notEqual(exported(cube).chords[1].symbol,old);
+  assert.equal(exported(cube).chords[1].rootPitchClass,rootPc);
+  assert.deepEqual(chords(cube)[1],edited);
+  await click('tonnetz');
+  const tonnetz=await frames[1];
+  assert.notEqual(exported(tonnetz).chords[1].symbol,old);
+  assert.equal(exported(tonnetz).chords[1].rootPitchClass,rootPc);
+  assert.deepEqual(chords(tonnetz)[1],edited);
+  assert.deepEqual(errors,[]);
+}));
+
 test('switching without edits creates no revision',()=>workspace('',async({w,frames,click,errors})=>{
   (await frames[0]).click('#btnAddCurrent');
   await click('tonnetz');
@@ -216,6 +259,17 @@ test('switching without edits creates no revision',()=>workspace('',async({w,fra
   for(let i=0;i<100;i++) await click(i%2?'tonnetz':'cube');
   assert.equal(w.Harmonia.sync.head().revision,revision);
   assert.equal(frames.length,2);
+  assert.deepEqual(errors,[]);
+}));
+
+test('digest is unchanged by a no-op fifths visit',()=>workspace('',async({w,frames,circles,click,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<3;i++) cube.click('#btnAddCurrent');
+  await click('fifths');
+  const revision=w.Harmonia.sync.head().revision;
+  for(const id of ['cube','fifths','cube','fifths']) await click(id);
+  assert.equal(w.Harmonia.sync.head().revision,revision);
+  assert.equal(circles.length,1);
   assert.deepEqual(errors,[]);
 }));
 

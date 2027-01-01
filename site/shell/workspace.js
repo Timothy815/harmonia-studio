@@ -11,10 +11,10 @@
       notice=setTimeout(()=>$('transferStatus').hidden=true,4500);
   }
   const destinations=[];
-  let source, linked, destination, active, pending, sending, queuedEditor, busy=false;
-  const channels=()=>[source,...destinations].filter(Boolean);
-  // Cube Dance and the linked Tonnetz share one progression; transferred copies stay independent.
-  const synced=c=>!!c && (c===source || c===linked);
+  let source, circle, linked, destination, active, pending, sending, queuedEditor, busy=false;
+  const channels=()=>[source,circle,...destinations].filter(Boolean);
+  // Cube Dance, the linked Tonnetz and Circle of Fifths share one progression; transferred copies stay independent.
+  const synced=c=>!!c && (c===source || c===linked || c===circle);
   $('workspace').hidden=false;
   document.body.classList.add('hosted');
   main.hidden=true;
@@ -101,6 +101,25 @@
     const selected=channel.status.selected;
     if(selected && selected!==lastEditorSel) {lastEditorSel=selected;strip.select(selected)}
   }
+  // The open drawer stops above the editor's transport row (the layout op measures it in the editor's viewport).
+  async function reserveDrawer() {
+    const channel=active, root=$('patterns');
+    if(!synced(channel) || root.querySelector('.pbody')?.hidden) return;
+    let reserve;
+    try {({reserve}=await channel.call('layout'))} catch {return}
+    if(active!==channel) return;
+    const frame=channel.frame, box=root.getBoundingClientRect();
+    // In the shell the row's top is the frame's top plus (editor viewport height - reserve); the drawer ends there.
+    const rowTop=frame.getBoundingClientRect().top+frame.clientHeight-reserve;
+    const shell=reserve ? Math.max(0,Math.ceil(box.top-rowTop)) : 0;
+    root.style.setProperty('--drawer-reserve',shell+'px');
+    // Everything from the viewport's bottom up to the editor's top, less the reserve, stays off limits.
+    root.style.setProperty('--drawer-above',Math.ceil(innerHeight-box.top+frame.getBoundingClientRect().top)+'px');
+  }
+  let reserveTimer;
+  const remeasure=()=>{clearTimeout(reserveTimer);reserveTimer=setTimeout(reserveDrawer,100)};
+  window.addEventListener('resize',remeasure);
+  $('patterns').addEventListener('click',event=>{if(event.target.closest('.ptoggle')) reserveDrawer()});
   const icons={
     Compose:'M3 7h8M3 12h8M3 17h6M19 16V4l3 3M19 16a4 3 0 1 1-8 0 4 3 0 1 1 8 0',
     Harmony:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7 5l10 5',
@@ -138,7 +157,7 @@
     project.rename($('projectName').value);
     update();
   };
-  const names={cube:'Cube Dance',tonnetz:'Tonnetz',file:'file'};
+  const names={cube:'Cube Dance',tonnetz:'Tonnetz',fifths:'Circle of Fifths',file:'file'};
   function versions() {
     const history=sync.history(), picker=$('versions');
     const label=h=>'Revision '+h.revision+' · '+(names[h.origin]||h.origin)+' · '+new Date(h.at).toLocaleTimeString();
@@ -338,6 +357,7 @@
       // Hidden candidate canvases need one visible layout pass.
       active.frame.contentWindow.dispatchEvent(new active.frame.contentWindow.Event('resize'));
     }
+    reserveDrawer();
     status(synced(active)?'Shared progression · revision '+(sync.head()?.revision||0):id==='preview'?(pending?.failures.length?'Blocked · '+pending.failures.join(', '):'Exchange Preview · independent copy'):
       active?(pending?'Preview pending':'Independent · session only'):'Planned · standalone only');
     update();
@@ -347,6 +367,8 @@
     try {
       await channel.ready;
       channel.frame.contentWindow.addEventListener('keydown',shortcut,true);
+      // Scrolling an editor's panel moves its transport row under or out of the drawer.
+      channel.frame.contentWindow.addEventListener('scroll',()=>{if(channel===active) remeasure()},{capture:true,passive:true});
       return channel;
     }
     catch(e) {channel.dispose();throw e}
@@ -409,7 +431,7 @@
     const data=kind==='original' ? receipt.bytes :
       JSON.stringify(kind==='revision'?receipt.source.native:await channel.call(kind),null,2);
     const title=archived?'Original-'+(receipt.source?.title||'Cube Dance'):channel.status.title;
-    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':'tonnetz');
+    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':channel===circle?'fifths':'tonnetz');
   }
   function saveFile(data,title,suffix) {
     const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
@@ -426,11 +448,16 @@
         source=await open('cube');
         source.documentId=project.register('cube');
       }
+      // Circle of Fifths joins the shared progression; show() imports the head on entry.
+      if(id==='fifths' && !circle) {
+        circle=await open('fifths');
+        circle.documentId=project.register('fifths');
+      }
       if(id==='tonnetz' && !(resume && destination)) {
         if(!linked) keep(linked=await open('tonnetz'));
         destination=linked;
       }
-      await show(id==='cube'?source:id==='tonnetz'?destination:null,id);
+      await show(id==='cube'?source:id==='fifths'?circle:id==='tonnetz'?destination:null,id);
   }
   function navigate(id,resume=false) {
     if(busy) {
@@ -442,7 +469,7 @@
   // A File-menu change to the head: keep the active editor's edits as a revision first.
   function revise(change) {
     return run(async()=>{
-      if(!synced(active)) throw Error('Open Cube Dance or Tonnetz first');
+      if(!synced(active)) throw Error('Open Cube Dance, Tonnetz or Circle of Fifths first');
       await sync.leave(active.app,active.call);
       await change(active);
     });
@@ -504,7 +531,7 @@
     menu();
     const expanded=document.body.classList.toggle('expanded');
     $('expand').setAttribute('aria-pressed',String(expanded));
-    active?.call('activate').catch(e=>status(e.message));
+    active?.call('activate').then(reserveDrawer,e=>status(e.message));
   };
   window.addEventListener('beforeunload',event=>{
     if(pending || channels().some(c=>c.status.dirty)) {

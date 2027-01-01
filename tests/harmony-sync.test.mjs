@@ -212,3 +212,23 @@ test('a replaced pattern-only head keeps the other editor native snapshot',async
   assert.ok(head.natives.cube && head.natives.tonnetz);
   assert.equal(head.natives.tonnetz.revision,head.revision);
 });
+
+test('a fingering-only change publishes a revision',async()=>{
+  const plain={sections:[{id:'s1',name:'A',startTick:0,durationTicks:3840}],
+    chords:[{id:'c1',startTick:0,durationTicks:1920,symbol:'C',resolvedMidiNotes:[48,55,64]},{id:'c2',startTick:1920,durationTicks:1920,symbol:'G',resolvedMidiNotes:[43,50,59]}],
+    noteEvents:[{id:'n1',midi:48,startTick:0,durationTicks:960,velocity:90,trackId:'t',channel:0}],extensions:{harmonia:{patterns:null}}};
+  // The digest of a progression without fingerings is unchanged from before fingerings existed (1b0e0c3).
+  assert.equal(create().digest(plain),'[[["A",0,3840]],[[0,48,1920,"C","48,55,64"],[1920,43,1920,"G","43,50,59"]],[[0,48,960,90,"t",0]],"null"]');
+  const sync=create(), cube=editor(plain);
+  await sync.leave('cube',cube.call);
+  // Same sounding notes, now fingered on the fretboard: a new revision.
+  const fingered=structuredClone(plain);
+  fingered.chords[0].extensions={harmonia:{fingered:{v:1,midis:[48,55,64],frets:[null,3,5,null,5,null],key:'0,4,7/0'}}};
+  cube.set(fingered);
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:2});
+  assert.equal(sync.head().patternOnly,undefined);
+  // Only the frets change: still a new revision.
+  fingered.chords[0].extensions.harmonia.fingered.frets=[8,7,5,null,null,null];
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:3});
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:false,revision:3});
+});

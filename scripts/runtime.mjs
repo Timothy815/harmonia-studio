@@ -4,8 +4,9 @@ import {pathToFileURL} from 'node:url';
 
 const read = name => readFileSync(new URL('../'+name,import.meta.url),'utf8');
 export function runtime(app) {
-  if (!['cube','tonnetz'].includes(app)) throw Error('Unknown editor');
-  const [digest,path] = read('SHA256SUMS').split('\n').find(line=>line.includes('standalone/'+app)).split('  ');
+  if (!['cube','tonnetz','fifths'].includes(app)) throw Error('Unknown editor');
+  const baseline={fifths:'circle_of_fifths'}[app] || app;
+  const [digest,path] = read('SHA256SUMS').split('\n').find(line=>line.includes('standalone/'+baseline)).split('  ');
   let html=read(path);
   if(createHash('sha256').update(html).digest('hex')!==digest) throw Error('Unrecognized baseline '+path);
   function replace(from,to) {
@@ -15,8 +16,134 @@ export function runtime(app) {
   const insert=(anchor,code)=>replace(anchor,anchor+'\n'+code);
   const guard=anchor=>insert(anchor,'    if (!hostAudio.allowed) return;');
   // Scope bridge and integration hooks to the editor's private closure.
-  const end='})();\n</script>\n</body>';
-  if (app==='cube') {
+  let end='})();\n</script>\n</body>', head='<head>\n<meta charset="UTF-8">';
+  let csp='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';
+  if (app==='fifths') {
+    // Circle of Fifths is a plain page script: insert the hooks after its DOMContentLoaded handler, at the script's top level.
+    end='  </script>\n</body>';
+    if (html.split('    });\n'+end).length!==2) throw Error('Expected the DOMContentLoaded handler to end the script');
+    head='<head>\n  <meta charset="UTF-8" />';
+    csp="https://cdn.tailwindcss.com https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js; style-src https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com";
+    for(const [from,to] of [["'cof_studio_projects_v2'","'harmonia.fifths.projects'"],["'cof_studio_custom_rhythms_v2'","'harmonia.fifths.rhythms'"]]) {
+      if (html.split(from).length!==2) throw Error('Expected one storage key: '+from);
+      html=html.replaceAll(from,to);
+    }
+    for(const anchor of [
+      'async function ensureAudio() {',
+      'function playSingleMidi(midi, time = (typeof Tone !== \'undefined\' && Tone ? Tone.now() : 0), dur = 0.7, vel = 0.8, applyCapo = true) {',
+      'async function startPlayback(mode) {'
+    ]) guard(anchor);
+    // These read Tone.now() or build Tone nodes after ensureAudio, which returns early when Tone failed to load.
+    for(const anchor of [
+      'async function auditionSlotAudio(slot) {',
+      'async function startOrUpdateDrone() {\n      if (!state.drone.active) { stopDrone(); return; }',
+      "async function auditionScale(tonicPc, modeKey, direction = 'asc') {",
+      'async function auditionDiatonicChords(tonicPc, modeKey, useSevenths = false) {',
+      'async function auditionCharacteristicInterval(tonicPc, modeKey) {',
+      'async function auditionChordPair(rootPcA, qA, rootPcB, qB) {',
+      'async function auditionCustomSlotsPreview(slots) {'
+    ]) insert(anchor,"    if (!hostAudio.allowed || typeof Tone === 'undefined') return;");
+    // The default time reads Tone before the guard runs.
+    replace('function triggerArticulation(midis, action, time = Tone.now(), applyCapo = true) {',
+      'function triggerArticulation(midis, action, time = (typeof Tone !== \'undefined\' && Tone ? Tone.now() : 0), applyCapo = true) {\n    if (!hostAudio.allowed) return;');
+    // Hosted imports play each chord's resolvedMidiNotes (scripts/fifths.js marks those slots hostVoiced).
+    // CAGED re-voicing leaves them alone until the user changes that chord.
+    insert('    function syncSlotAfterPitchEdit(slot, options = {}) {\n      if (!slot) return;','      slot.hostVoiced = false;');
+    // A variant chip re-voices with CAGED; re-sync it fully like the quality menu (capo, pitch classes, bass).
+    replace('          slot.midis = fretsToMidis(slot.frets);\n          renderAll();\n          auditionActiveChord();\n        });\n      });',
+      '          slot.midis = fretsToMidis(slot.frets);\n          syncSlotAfterPitchEdit(slot, { voicingMode: \'caged\' });\n          renderAll();\n          auditionActiveChord();\n        });\n      });');
+    insert("        const s = prog[i];\n        const safeQ = s.quality === 'custom' ? 'maj' : s.quality;",
+      '        if (s.hostVoiced) { prevAvg = getFretStats(s.frets).avg; continue; }');
+    // Transposing a fingered chord slides its shape along the neck (scripts/fifths.js hostTransposeFingered).
+    replace('      } else if (slot.customVoicing && Array.isArray(slot.midis) && slot.midis.length) {\n        const nextMidis = slot.midis.map(m => Math.round(m) + delta);\n        slot.midis = nextMidis;\n        const mapped = mapMidisToFretsGlobal(nextMidis);\n        slot.frets = mapped.frets;\n        slot.unplayableNotes = mapped.unplayable;\n',
+      '      } else if (slot.customVoicing && Array.isArray(slot.midis) && slot.midis.length) {\n        hostTransposeFingered(slot, delta);\n');
+    // Transposing moves the imported voicing by the same interval instead of re-voicing it.
+    replace('        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);\n      } else {\n        const caged = getBestCagedShape(slot.rootPc, safeQ, prevAvg);',
+      `        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);
+      } else if (slot.hostVoiced && Array.isArray(slot.midis) && slot.midis.length) {
+        slot.midis = slot.midis.map(m => Math.round(m) + delta);
+        const mapped = mapMidisToFretsGlobal(slot.midis);
+        slot.frets = mapped.frets;
+        slot.unplayableNotes = mapped.unplayable;
+        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);
+      } else {
+        const caged = getBestCagedShape(slot.rootPc, safeQ, prevAvg);`);
+    insert('          customVoicing: Boolean(s.customVoicing),','          hostVoiced: Boolean(s.hostVoiced),');
+    // The keyboard-only marker (scripts/fifths.js hostKeyboardOnly) rides the native snapshot, or a reload would turn the fingering back into a shape.
+    insert('          hostVoiced: Boolean(s.hostVoiced),',"          ...(typeof s.hostKeyboardFrets === 'string' ? { hostKeyboardFrets: s.hostKeyboardFrets } : {}),");
+    // Reverb is a local setting of this editor: it saves and loads with the native project, never with an export.
+    replace('      swing: 0,\n      groove: \'off\',','      swing: 0,\n      reverb: 16,\n      groove: \'off\',');
+    replace('        homeKeyIndex: state.homeKeyIndex,\n        bpm: state.bpm,\n        swing: state.swing,\n','        homeKeyIndex: state.homeKeyIndex,\n        bpm: state.bpm,\n        swing: state.swing,\n        reverb: state.reverb,\n');
+    replace("      state.swing = Math.min(100, Math.max(0, parseInt(proj.swing, 10) || 0));\n","      state.swing = Math.min(100, Math.max(0, parseInt(proj.swing, 10) || 0));\n      state.reverb = Number.isFinite(Number(proj.reverb)) && proj.reverb !== null && proj.reverb !== '' ? Math.min(75, Math.max(0, Math.round(Number(proj.reverb)))) : 16;\n");
+    replace("            document.getElementById('swingVal').textContent = `${state.swing}%`;\n","            document.getElementById('swingVal').textContent = `${state.swing}%`;\n            document.getElementById('reverbSlider').value = String(state.reverb);\n            if (hostReverbNode) hostReverbNode.wet.value = state.reverb / 100;\n");
+    replace("      setVal('swingSlider', state.swing);\n","      setVal('swingSlider', state.swing);\n      setVal('reverbSlider', state.reverb);\n      if (hostReverbNode) hostReverbNode.wet.value = state.reverb / 100;\n");
+    replace('    let masterVol = null;\n','    let masterVol = null;\n    let hostReverbNode = null;\n');
+    replace('const reverb = new Tone.Reverb({ decay: 1.8, wet: 0.16 }).connect(masterVol);','const reverb = new Tone.Reverb({ decay: 1.8, wet: state.reverb / 100 }).connect(masterVol);\n      hostReverbNode = reverb;');
+    replace("      document.getElementById('swingSlider').addEventListener('input', (e) => {","      document.getElementById('reverbSlider').addEventListener('input', (e) => {\n        state.reverb = Math.min(75, Math.max(0, parseInt(e.target.value, 10) || 0));\n        document.getElementById('reverbVal').textContent = `${state.reverb}%`;\n        if (hostReverbNode) hostReverbNode.wet.value = state.reverb / 100;\n      });\n      document.getElementById('swingSlider').addEventListener('input', (e) => {");
+    replace('        <!-- Groove -->','        <!-- Reverb -->\n        <div class="flex items-center gap-1 bg-slate-900/80 border border-slate-800 rounded-md px-1.5 py-0.5" title="Reverb amount (0% to 75%)">\n          <span class="text-[9.5px] font-semibold text-slate-400 uppercase">Reverb</span>\n          <input id="reverbSlider" type="range" min="0" max="75" value="16" aria-label="Reverb amount" class="w-11 accent-sky-500 cursor-pointer" />\n          <span id="reverbVal" class="text-[9.5px] font-bold text-slate-300 w-6 text-right">16%</span>\n        </div>\n\n        <!-- Groove -->');
+    // A chord fingered on the keyboard carries no frets (scripts/fifths.js hostMarkKeyboard), so it moves by
+    // semitones; a key added to or taken from a fretboard shape keeps it a shape.
+    replace(`          slot.frets = syncFretsFromMidis(slot.midis, slot.frets);
+          slot.customVoicing = true;
+          syncSlotAfterPitchEdit(slot, { voicingMode: 'exact_midi' });
+          runChordIdentification(slot);`,`          const hostShape = slot.customVoicing && !hostKeyboardOnly(slot);
+          slot.frets = syncFretsFromMidis(slot.midis, slot.frets);
+          slot.customVoicing = true;
+          syncSlotAfterPitchEdit(slot, { voicingMode: 'exact_midi' });
+          runChordIdentification(slot);
+          hostMarkKeyboard(slot, !hostShape);`);
+    // A shared chord lasts any whole number of beats; the native bars control still offers ½, 1 and 2.
+    replace('bars: [0.5, 1, 2].includes(s.bars) ? s.bars : 1,','bars: Number.isInteger(s.bars*4) && s.bars > 0 ? s.bars : 1,');
+    replace('bars: [0.5, 1, 2].includes(snappedBars) ? snappedBars : 1,','bars: Number.isInteger(snappedBars*4) && snappedBars > 0 ? snappedBars : 1,');
+    // The shared pattern drawer plays patterned chords (scripts/fifths.js); the rest play natively.
+    replace('      const pushNativeSlotEvents = (cp, relStartTick) => {\n        const slot = cp.slot;',
+      '      const pushNativeSlotEvents = (cp, relStartTick) => {\n        const hosted = hostedPlaybackEvents(cp, relStartTick, capo);\n        if (hosted) { events.push(...hosted); return; }\n        const slot = cp.slot;');
+    replace('          const fretNotes = getSlotFretNotes(slot, effectiveCapo);\n          const total16',
+      `          const hostedNotes = hostedSlotNotes(slot, cp.startTick, cp.durationTicks, capo);
+          if (hostedNotes) {
+            hostedNotes.forEach(e => noteEvents.push({
+              id: allocateEventId(null), trackId: remapTrackId(slot.sourceTrackId || null), sectionId: remapSectionId(cp.secId, cp.secId),
+              chordId, startTick: e.startTick, endTick: e.startTick + e.durationTicks, durationTicks: e.durationTicks,
+              midi: e.midi, velocity: e.velocity, channel: 0, role: 'performance', origin: 'authored_chord', voiceId: 'v1',
+              string: null, fret: null, instrument
+            }));
+            return;
+          }
+          const fretNotes = getSlotFretNotes(slot, effectiveCapo);
+          const total16`);
+    replace('              startTick16: cursorInBar16,\n','              startTick16: cursorInBar16,\n              hostOffset16: totalTicks16 - remTicks16,\n              hostTotal16: totalTicks16,\n');
+    replace(`          const segEvs = buildSegmentEvents(
+            seg.slot, seg.barSteps, seg.stepTicks, seg.startTick16, rhythmMode,
+            seg.isChordStart, seg.tonicPc, seg.modeKey
+          );
+          if (seg.continuesFromPrevBar && segEvs.length && segEvs[0].kind === 'note') {
+            segEvs[0].tieStop = true;
+          }
+          if (seg.continuesToNextBar && segEvs.length && segEvs[segEvs.length - 1].kind === 'note') {`,
+      `          // A patterned chord carries its own ties (scripts/fifths.js), so the barline ties below skip it.
+          const hostedEvs = hostedXmlEvents(seg);
+          const segEvs = hostedEvs || buildSegmentEvents(
+            seg.slot, seg.barSteps, seg.stepTicks, seg.startTick16, rhythmMode,
+            seg.isChordStart, seg.tonicPc, seg.modeKey
+          );
+          if (!hostedEvs && seg.continuesFromPrevBar && segEvs.length && segEvs[0].kind === 'note') {
+            segEvs[0].tieStop = true;
+          }
+          if (!hostedEvs && seg.continuesToNextBar && segEvs.length && segEvs[segEvs.length - 1].kind === 'note') {`);
+    // MusicXML is written at PPQ 960 (scripts/fifths.js hostXmlMeasure), so patterned chords keep the notes the MIDI plays.
+    replace('          out.push(`        <divisions>4</divisions>`);','          out.push(`        <divisions>${HOST_XML_DIV}</divisions>`);');
+    replace('      measures.forEach((m, idx) => {\n        out.push(`    <measure number="${m.measureNumber}">`);',
+      '      const hostTieVoices = new Map();\n      measures.forEach((m, idx) => {\n        out.push(`    <measure number="${m.measureNumber}">`);');
+    replace(`        emitVoice(1, 1);
+        if (includeTab) {
+          out.push(\`      <backup><duration>\${measureTicks}</duration></backup>\`);
+          emitVoice(2, 2);
+        }`,`        hostXmlMeasure(out, m, events, includeTab, emitHarmonyForSlot, hostTieVoices);`);
+    // The drawer replaces the native rhythm presets: they are never written while hosted, so they round-trip unchanged.
+    insert('      const applyRhythmById = (id) => {','        if (hostPatterns.enabled) return;');
+    replace('          const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n          slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n',
+      '          if (!hostPatterns.enabled) {\n            const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n            slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n          }\n');
+  } else if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
     guard('function playNote(midi, durSec = 1.0, vel = 0.78, delaySec = 0, inst = null) {');
@@ -46,7 +173,7 @@ export function runtime(app) {
     replace("    state.arpMode = s.arpMode || 'block';","    state.arpMode = ({up:'arpUp',down:'arpDown'})[s.arpMode] || s.arpMode || 'block';");
     replace('return { ensureCtx, preloadInstrument','return { silence: () => { if(master) master.gain.value=0; }, unmute: () => { if(master) master.gain.value=0.72; }, ensureCtx, preloadInstrument');
     // Hosted chord patterns replace the block/arp voicing, so playback and export render the same events.
-    insert('      // Materialize authored chord voicing events with stable unique IDs',`      const hostedPattern = isPerf && !step.preserveImportedEvents && hostPatterns?.enabled && hostPatterns.byChord[step.id];
+    insert('      // Materialize authored chord voicing events with stable unique IDs',`      const hostedPattern = isPerf && (!step.preserveImportedEvents || step.hostFingered) && hostPatterns?.enabled && hostPatterns.byChord[step.id];
       const hostedIds = [];
       if (hostedPattern) {
         Harmonia.patterns.renderChord({startTick: relStart, durationTicks: durTicks, midi: chordMidi}, hostedPattern, hostPatterns.swing).forEach((r, i) => {
@@ -79,6 +206,21 @@ export function runtime(app) {
       "      if (!hostedAudition(step.id)) AudioEngine.playChord(resolved.midi, Math.max(0.3, Math.min(3.5, exactDur)), state.arpMode, 0.8);");
     replace("() => AudioEngine.playChord(state.currentMidi, 1.25, state.arpMode, 0.8));",
       "() => { if (!hostedAudition(state.currentStepId)) AudioEngine.playChord(state.currentMidi, 1.25, state.arpMode, 0.8); });");
+    // A chord fingered in Circle of Fifths sounds exactly its fingered notes on every path.
+    insert('  function resolveStepSoundingMidi(step, context = {}) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
+    insert('  function pushUndo() {','    hostArmFingerCheck();');
+    // A semitone shift, of a chord or a section, is a transpose: each fingering moves with its chord
+    // (Harmonia.fingering.transpose), immediately and through the preview, and the finger check keeps the moved record.
+    replace('      nextArr[idx] = res.nextStep;\n    }',"      nextArr[idx] = res.nextStep;\n    }\n    hostTransposeSteps(arr, nextArr, indices, delta);");
+    replace('    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);',"    hostNoteTranspose();\n    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);");
+    replace('    const pv = state.pendingPreview;\n    pushUndo();','    const pv = state.pendingPreview;\n    hostNoteTranspose();\n    pushUndo();');
+    // A fingered chord lives on its step, so native saves and undo snapshots keep it.
+    replace('      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null\n    };',
+      '      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null,\n      ...(opts.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(opts.hostFingered)) } : {})\n    };');
+    // Voicing controls cannot reshape a fingered chord.
+    insert("  function returnSelectedStepToAutoVoicing() {\n    const step = getSelectedStep();\n    if (!step) { showToast('Select an arrangement chord first'); return false; }",
+      "    if (step.hostFingered) { showToast('A fingered chord keeps its fingered notes'); return false; }");
+    replace('      chip.append(idxEl, lbl, durBtn);','      chip.append(idxEl, lbl, durBtn);\n      if (step.hostFingered) chip.appendChild(hostFingeredTag());');
   } else {
     replace("'tonnetz_composer_songs_v1'","'harmonia.tonnetz.songs.v1'");
     // The standalone instrument handler calls an undefined function and never switches.
@@ -171,7 +313,15 @@ export function runtime(app) {
     insert('pushHistory(`Clear ${SECTION_NAMES[state.activeSection]}`);','    removeOwnedNotes(state.progression);');
     replace('      applyPerformanceTransformForSteps(oSlice, nSlice, effPerfOpts);\n    }',
       '      applyPerformanceTransformForSteps(oSlice, nSlice, effPerfOpts);\n      syncOwnedPitches(oSlice,nSlice);\n    } else syncOwnedPitches(prevSteps,committed);');
-    insert('    const committed = newSteps.map(cloneStep);','    syncOwnedPitches(origSnap,committed);');
+    // A transform that changes a fingered chord drops the fingering; a transpose moves it with the chord.
+    insert('    } else syncOwnedPitches(prevSteps,committed);','    hostCheckFingered(prevSteps, committed, effPerfOpts && !effPerfOpts.op && effPerfOpts.shift ? effPerfOpts : null);');
+    insert('    const committed = newSteps.map(cloneStep);','    syncOwnedPitches(origSnap,committed);\n    hostCheckFingered(origSnap,committed);');
+    insert('  function resolveStepSoundingMidi(step, prevMidi = null, stepIdx = -1) {\n    if (!step) return [];','    if (step.hostFingered?.midis?.length) return [...step.hostFingered.midis];');
+    replace('        ...(s.geometryInferred ? { geometryInferred: true } : {})\n      };','        ...(s.geometryInferred ? { geometryInferred: true } : {}),\n        ...(s.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(s.hostFingered)) } : {})\n      };');
+    replace('      pill.appendChild(lbl);','      pill.appendChild(lbl);\n      if (step.hostFingered) pill.appendChild(hostFingeredTag());');
+    // A fingered chord exports the chord it names (pitch classes and bass), not the set its fingering happens to sound.
+    replace('            const bassPc = baseMidi.length ? mod12(baseMidi[0]) : step.root;','            const bassPc = step.hostFingered ? mod12(hostStepBass(step)) : (baseMidi.length ? mod12(baseMidi[0]) : step.root);');
+    replace('              pitchClasses: [...new Set(baseMidi.map(mod12))],','              pitchClasses: step.hostFingered ? [...new Set(hostStepPcs(step).map(mod12))] : [...new Set(baseMidi.map(mod12))],');
     insert('    state.progression.push(first);','    reorderOwnedSteps(state.progression);');
     insert('          state.progression.splice(idx, 0, moved);','          reorderOwnedSteps(state.progression);');
     insert('      const clearLit = (s) => {','        const original = cloneStep(s);');
@@ -194,16 +344,16 @@ export function runtime(app) {
   }
   // Route native editor voices before inserting the bridge. The bridge's own
   // master bus must connect directly to the destination.
-  const hooks=['site/shell/pattern-presets.js','site/shell/patterns.js','scripts/'+app+'.js','scripts/editor-bridge.js'];
+  const hooks=['site/shell/pattern-presets.js','site/shell/patterns.js','site/shell/fingering.js','scripts/'+app+'.js','scripts/editor-bridge.js'];
   replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');
-  insert('<head>\n<meta charset="UTF-8">',`<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-${hash}' https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">`);
+  insert(head,`<meta http-equiv="Content-Security-Policy" content="script-src 'sha256-${hash}' ${csp}; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">`);
   return html;
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const folder=new URL('../site/editors/',import.meta.url);
   mkdirSync(folder,{recursive:true});
-  for(const app of ['cube','tonnetz']) writeFileSync(new URL(app+'.html',folder),runtime(app));
+  for(const app of ['cube','tonnetz','fifths']) writeFileSync(new URL(app+'.html',folder),runtime(app));
 }

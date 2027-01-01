@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {host} from './host.mjs';
 import {runtime} from '../scripts/runtime.mjs';
 
-const controls={cube:{add:'#btnAddCurrent',undo:'#btnUndo'},tonnetz:{add:'#addCustomToProgBtn',undo:'#undoProgBtn'}};
+const controls={cube:{add:'#btnAddCurrent',undo:'#btnUndo'},tonnetz:{add:'#addCustomToProgBtn',undo:'#undoProgBtn'},fifths:{add:'#addChordBtn',undo:'#undoBtn'}};
 
-for(const app of ['cube','tonnetz']) {
+for(const app of ['cube','tonnetz','fifths']) {
   test(app+' no hosted element is inert',async()=>{
     const editor=await host(app);
     editor.call('activate');
@@ -13,7 +13,7 @@ for(const app of ['cube','tonnetz']) {
     editor.close();
   });
 
-  test(app+' native add chord and undo work hosted',async()=>{
+  test(app==='fifths'?'fifths runtime loads with native controls':app+' native add chord and undo work hosted',async()=>{
     const editor=await host(app);
     editor.call('activate');
     const count=()=>editor.call('export').chords.length;
