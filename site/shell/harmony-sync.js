@@ -28,6 +28,15 @@
     try { entries=JSON.parse(storage?.getItem(key)||'{}').entries||[]; } catch {}
     const seenBy={};
     const head=()=>entries[0]||null;
+    // Chords saved before they had stable ids gain them here, once, oldest first so each revision inherits the
+    // last one's; the digest ignores cids, so no revision changes.
+    const ids=globalThis.Harmonia?.chordIds;
+    const stamp=(mse,prev=[])=>!ids || !mse?.chords?.some(c=>!ids.of(c)) ? mse : {...mse,chords:ids.carry(prev,mse.chords).chords};
+    if(ids && entries.some(e=>e.mse?.chords?.some(c=>!ids.of(c)))) {
+      let prev=[];
+      for(const e of [...entries].reverse()) { e.mse=stamp(e.mse,prev); prev=e.mse?.chords||[]; }
+      save();
+    }
     function save() {
       // Fall back to the head alone when storage is full.
       for(const list of [entries,entries.slice(0,1)]) try { storage?.setItem(key,JSON.stringify({entries:list})); return; } catch {}
@@ -61,7 +70,10 @@
       const current=head();
       if(!current || seenBy[app]===current.revision) return {loaded:'none',revision:current?.revision||0};
       const native=current.natives[app]?.revision===current.revision;
-      await call('importHarmony',{text:JSON.stringify(native?current.natives[app].snapshot:progression(current.mse))});
+      // A native snapshot takes the head's cids, which older snapshots lack.
+      const snapshot=native && current.natives[app].snapshot, cids=current.mse?.chords;
+      const text=native ? (snapshot && typeof snapshot==='object' && ids && cids ? {...snapshot,hostCids:cids} : snapshot) : progression(current.mse);
+      await call('importHarmony',{text:JSON.stringify(text)});
       await after?.(current);
       current.loaded={...current.loaded,[app]:digest(decorate(progression(await call('export'))))};
       seenBy[app]=current.revision;
@@ -76,7 +88,7 @@
     }
     // A progression from a shared file becomes the next revision.
     async function adopt(mse,app,call,after) {
-      publish({origin:'file',mse,digest:digest(mse),natives:{}});
+      publish({origin:'file',mse:stamp(mse),digest:digest(mse),natives:{}});
       return enter(app,call,after);
     }
     return {digest,leave,enter,restore,adopt,head,seen:app=>seenBy[app],

@@ -75,25 +75,32 @@
     }
     return {chords: next.map((c, j) => of(c) === (cid[j] ||= uuid()) ? c : withCid(c, cid[j])), flags};
   }
-  // An editor's memory of the cids it imported: by its own chord id first, then by carry.
+  // An editor's memory of the cids it imported: by its own chord id first, then by carry. An id hit counts
+  // only for the same chord, or an edit in place at its tick that no other remembered chord could explain,
+  // since some editors number chords by position.
   function track() {
     let prev = [], byId = new Map(), flags = [];
+    const byOwnId = c => {
+      const p = !of(c) && byId.get(c.id);
+      if (!p || !(key(p) === key(c) || (tick(p) === tick(c) && !prev.some(q => q !== p && key(q) === key(c))))) return c;
+      return withCid(c, of(p));
+    };
     const learn = chords => {
       prev = (chords || []).filter(of).map(c => ({id: c.id, startTick: tick(c), rootPitchClass: c.rootPitchClass, quality: c.quality,
         symbol: c.symbol, extensions: {harmonia: {cid: of(c)}}}));
-      byId = new Map(prev.map(c => [c.id, of(c)]));
+      byId = new Map(prev.map(c => [c.id, c]));
     };
     return {
       remember(mse) { learn(mse?.chords); },
       stamp(mse) {
         if (!Array.isArray(mse?.chords)) return mse;
-        const r = carry(prev, mse.chords.map(c => !of(c) && byId.has(c.id) ? withCid(c, byId.get(c.id)) : c));
+        const r = carry(prev, mse.chords.map(byOwnId));
         flags = r.flags;
         learn(r.chords);
         return {...mse, chords: r.chords};
       },
       save: () => JSON.parse(JSON.stringify(prev)),
-      restore(list) { if (Array.isArray(list)) learn(list); },
+      restore(list) { learn(Array.isArray(list) ? list : []); },
       get flags() { return flags; }
     };
   }

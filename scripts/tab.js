@@ -159,10 +159,10 @@
       const doc=JSON.parse(text);
       // A native snapshot restores Tablature's whole project and the progression it was drawn from.
       if (doc && Array.isArray(doc.tracks) && !doc.format) {
-        const {hostShared,...native}=doc;
+        const {hostShared,hostCids:cids,...native}=doc;
         if (!tryRestoreFromJson(JSON.stringify(native))) throw Error('tab declined snapshot');
         hostProgression=hostShared||null;
-        hostCids.remember(hostProgression);
+        if (Array.isArray(cids)) hostCids.restore(cids); else hostCids.remember(hostProgression);
         renderPart();
         return;
       }

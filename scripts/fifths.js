@@ -402,6 +402,8 @@
     // editable ones and only gain their note links. The sync drops chord-rendered notes, so the shared
     // progression is the editable one.
     performance() {
+      // Native chords keep the id they are first given, so a deletion before them does not renumber them.
+      hostChordIds();
       const editable=CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'editable_progression'});
       const complete=CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'complete_performance'});
       const links=new Map(complete.chords.map(c=>[c.id,c.noteEventIds||[]]));

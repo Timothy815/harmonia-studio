@@ -69,7 +69,7 @@ try {
   assert.equal((await head()).origin,'tonnetz');
   assert.deepEqual(await cids(),ids,'Tonnetz keeps every cid');
   const fifths=page.frameLocator('iframe[title="Circle of Fifths Studio"]:not([hidden])');
-  await fifths.locator('#rootSelect').waitFor({state:'attached'});
+  await page.waitForFunction(()=>Harmonia.sync.seen('fifths')===Harmonia.sync.head().revision);
   await fifths.locator('body').evaluate(()=>{
     Object.assign(state,{activeSection:'A',activeSlotIndex:0});
     const root=document.getElementById('rootSelect');
