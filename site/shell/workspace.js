@@ -110,8 +110,9 @@
     if(active!==channel) return;
     const frame=channel.frame, box=root.getBoundingClientRect();
     // In the shell the row's top is the frame's top plus (editor viewport height - reserve); the drawer ends there.
+    // The body is positioned from inside the strip's top border, so measure from there.
     const rowTop=frame.getBoundingClientRect().top+frame.clientHeight-reserve;
-    const shell=reserve ? Math.max(0,Math.ceil(box.top-rowTop)) : 0;
+    const shell=reserve ? Math.max(0,Math.ceil(box.top+root.clientTop-rowTop)) : 0;
     root.style.setProperty('--drawer-reserve',shell+'px');
     // Everything from the viewport's bottom up to the editor's top, less the reserve, stays off limits.
     root.style.setProperty('--drawer-above',Math.ceil(innerHeight-box.top+frame.getBoundingClientRect().top)+'px');
