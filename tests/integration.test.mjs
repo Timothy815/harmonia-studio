@@ -1493,3 +1493,13 @@ test('IT-M8 fifths previews draw 3/4 measures with three beats',async()=>{
   assert.ok(h.w.generateAsciiTab('active','sustain').length>0);
   assert.deepEqual(h.errors,[]);
 });
+
+test('tonnetz Analyze opens and names the chords on the P/L/R path',async()=>{
+  const h=await open('tonnetz'), d=h.w.document;
+  d.getElementById('analyzerBtn').click();
+  assert.ok(d.getElementById('analyzerModal').classList.contains('open'));
+  assert.match(d.getElementById('anPathStrip').textContent,/[A-G]/);
+  d.getElementById('anQualB').value='min';
+  d.getElementById('anQualB').dispatchEvent(new h.w.Event('change'));
+  assert.ok(d.querySelectorAll('#anPathStrip .path-chip').length>=2);
+});
