@@ -123,10 +123,24 @@
   function hostMarkKeyboard(slot,keyboard) {
     if (keyboard) slot.hostKeyboardFrets=JSON.stringify(slot.frets); else delete slot.hostKeyboardFrets;
   }
+  // A chord's shared id is the one the export writes: the slot's exchange id made unique, or ch_N, as the
+  // standalone exchange builder numbers them. The drawer keys patterns by it, so a pattern set here reaches
+  // the shared head and the other editors.
+  function hostChordIds() {
+    const ids=new Map(), used=new Set();
+    CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements.forEach((cp,i)=>{
+      const raw=typeof cp.slot?.exchangeId==='string' && cp.slot.exchangeId.trim() ? cp.slot.exchangeId.trim() : `ch_${i+1}`;
+      let id=raw, n=2;
+      while (used.has(id)) id=`${raw}_${n++}`;
+      used.add(id);
+      if (!ids.has(cp.slot)) ids.set(cp.slot,id);
+    });
+    return ids;
+  }
   // A chord's drawer pattern, or null when it plays natively: no pattern yet, or as played.
   function hostedPattern(slot) {
     if (!hostPatterns?.enabled || !slot || slot.literalPitchLocked || slot.performanceSource==='imported_exact') return null;
-    return hostPatterns.byChord[slot.id] || null;
+    return hostPatterns.byChord[hostChordIds().get(slot)] || null;
   }
   // Rendered at 0 and shifted, so a chord's pattern does not depend on where the chord starts.
   function hostedSlotNotes(slot,startTick,durationTicks,capo) {
@@ -229,9 +243,9 @@
       ({sections:hostSections,extras:hostExtras}=hostSectionsFrom(doc));
       hostVoice(doc);
     },
-    // Sections A..D in play order; each slot is one shared chord keyed by its slot id.
-    chords:()=>hostPlacements().map(cp=>({id:cp.slot.id,startTick:cp.startTick,durationTicks:cp.durationTicks,
-      midi:slotMidis(cp.slot,hostCapo()),asPlayed:Boolean(cp.slot.literalPitchLocked),style:'fifths',symbol:getSlotDisplayName(cp.slot)})),
+    // Sections A..D in play order; each slot is one shared chord keyed by its shared id (hostChordIds).
+    chords:()=>{ const ids=hostChordIds(); return hostPlacements().map(cp=>({id:ids.get(cp.slot),startTick:cp.startTick,durationTicks:cp.durationTicks,
+      midi:slotMidis(cp.slot,hostCapo()),asPlayed:Boolean(cp.slot.literalPitchLocked),style:'fifths',symbol:getSlotDisplayName(cp.slot)}));},
     // A custom voicing is fingered; as played chords also carry customVoicing natively but stay as played.
     // A fingered chord's identity comes from its symbol (root and quality), not its notes, so a voicing
     // stripped to two strings is still that chord. Its bass is the lowest sounding note, as the sync sets it.
@@ -268,7 +282,7 @@
       renderAll();
     },
     audition(id) {
-      const cp=hostPlacements().find(p=>p.slot.id===id);
+      const ids=hostChordIds(), cp=hostPlacements().find(p=>ids.get(p.slot)===id);
       if (!cp) throw Error('Unknown chord');
       const notes=hostedSlotNotes(cp.slot,0,cp.durationTicks,hostCapo());
       if (!notes) return void auditionSlotAudio(cp.slot);
