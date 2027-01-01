@@ -49,7 +49,9 @@ export function runtime(app) {
     // Hosted imports play each chord's resolvedMidiNotes (scripts/fifths.js marks those slots hostVoiced).
     // CAGED re-voicing leaves them alone until the user changes that chord.
     insert('    function syncSlotAfterPitchEdit(slot, options = {}) {\n      if (!slot) return;','      slot.hostVoiced = false;');
-    insert('          pushUndoSnapshot();\n          slot.quality = newQ;','          if (slot.hostVoiced) { slot.hostVoiced = false; slot.customSymbol = null; }');
+    // A variant chip re-voices with CAGED; re-sync it fully like the quality menu (capo, pitch classes, bass).
+    replace('          slot.midis = fretsToMidis(slot.frets);\n          renderAll();\n          auditionActiveChord();\n        });\n      });',
+      '          slot.midis = fretsToMidis(slot.frets);\n          syncSlotAfterPitchEdit(slot, { voicingMode: \'caged\' });\n          renderAll();\n          auditionActiveChord();\n        });\n      });');
     insert("        const s = prog[i];\n        const safeQ = s.quality === 'custom' ? 'maj' : s.quality;",
       '        if (s.hostVoiced) { prevAvg = getFretStats(s.frets).avg; continue; }');
     // Transposing moves the imported voicing by the same interval instead of re-voicing it.

@@ -153,3 +153,35 @@ test('fifths keeps host voicings until the user changes the chord',async()=>{
   assert.equal(state().sections.A[1].hostVoiced,false);
   assert.ok(state().sections.A[0].hostVoiced);
 });
+
+test('a fifths variant chip re-voices a host chord like a native one',async()=>{
+  const cube=await open('cube');
+  load(cube,Harmonia.cube.reference());
+  const shared=Harmonia.harmonySync.progression(cube.call('export'));
+  const chip=await open('fifths'), native=await open('fifths');
+  for (const e of [chip,native]) {
+    load(e,shared);
+    const capo=e.w.document.getElementById('capoSelect');
+    capo.value='2'; capo.dispatchEvent(new e.w.Event('change'));
+    Object.assign(e.w.eval('state'),{activeSlotIndex:1,showHarmonicInspector:true});
+    e.w.eval('renderAll()');
+  }
+  const slot=()=>chip.w.eval('state').sections.A[1];
+  assert.ok(slot().hostVoiced);
+  const btn=[...chip.w.document.querySelectorAll('.variant-opt-btn')].find(b=>b.dataset.q!==slot().quality);
+  assert.ok(btn,'a variant chip is offered');
+  btn.click();
+  // The native path: the same quality chosen from the quality menu on a chord that was never host-voiced.
+  native.w.eval('syncSlotAfterPitchEdit(state.sections.A[1])');
+  const q=native.w.document.getElementById('qualitySelect');
+  q.value=btn.dataset.q; q.dispatchEvent(new native.w.Event('change'));
+  const pick=e=>JSON.parse(JSON.stringify(e.call('export').chords[1]));
+  const a=pick(chip), b=pick(native);
+  assert.deepEqual(a.resolvedMidiNotes,b.resolvedMidiNotes);
+  assert.deepEqual(a.pitchClasses,b.pitchClasses);
+  assert.equal(a.symbol,b.symbol);
+  const s=slot();
+  assert.equal(s.capoBakedIn,false);
+  assert.equal(s.voicingMode,'caged');
+  assert.equal(s.hostVoiced,false);
+});
