@@ -89,6 +89,12 @@
       notes=[...step.hostFingered.midis];
       bassMidi=state.pedalBassPc!==null && state.pedalBassPc!==undefined ? pcToBassMidi(state.pedalBassPc) : null;
     }
+    // An as-played chord sounds its own notes, in their written rhythm.
+    const owned=step?.hostFingered ? [] : ownedNotes(step);
+    if (owned.length) {
+      const at=Number.isFinite(step.startTick) ? step.startTick : Math.min(...owned.map(n=>n.startTick));
+      return owned.map(n=>({offsetBeats:(n.startTick-at)/960,durBeats:n.durationTicks/960,notes:[n.midi],vel:n.velocity??92,hosted:true}));
+    }
     if (!hostedPattern(step)) return buildGrooveEvents(notes, bassMidi, beats, state.groove);
     const voiced=slashVoicing(step, notes);
     const out=renderHosted(step, voiced, 0, Math.round(beats*960))

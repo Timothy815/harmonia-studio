@@ -24,7 +24,7 @@
     return [...new Set(midis.map(Math.round))].sort((a,b)=>a-b);
   }
   // Rebuild the chord part from the shared chords and the drawer patterns, then redraw its picture.
-  function renderPart() {
+  function renderPart(loose,minTicks,written) {
     const rows=[];
     const own=hostProgression?.noteEvents||[];
     for (const chord of sharedChords()) {
@@ -34,15 +34,16 @@
       const played=chord.asPlayed ? own.filter(n=>n.chordId===chord.id) : [];
       const pattern=hostPatterns?.enabled && !chord.asPlayed ? hostPatterns.byChord[chord.id] : null;
       let notes;
-      if (played.length) notes=played.map(n=>({startTick:n.startTick,durationTicks:n.durationTicks,midi:n.midi,velocity:n.velocity}));
+      if (played.length) notes=played.map(n=>({startTick:n.startTick,durationTicks:n.durationTicks,midi:n.midi,velocity:n.velocity,
+        ...(n.string ? {string:n.string,fret:n.fret} : {})}));
       else if (pattern && midi.length) notes=Harmonia.patterns.renderChord({startTick:0,durationTicks,midi},pattern,hostPatterns.swing)
         .map(e=>({...e,startTick:e.startTick+start}));
       else notes=midi.map(m=>({startTick:start,durationTicks,midi:m,velocity:92}));
       for (const n of notes) rows.push({cid:chord.id,startTick:Math.round(n.startTick),durationTicks:Math.max(1,Math.round(n.durationTicks)),
-        midi:Math.round(n.midi),velocity:Math.max(1,Math.min(127,Math.round(n.velocity??92)))});
+        midi:Math.round(n.midi),velocity:Math.max(1,Math.min(127,Math.round(n.velocity??92))),...(n.string ? {string:n.string,fret:n.fret} : {})});
     }
     chordPart=rows;
-    drawPart();
+    drawPart(loose,minTicks,written);
   }
   // Each chord's shape on the chord track, frets low E to high E above the capo. A fingered chord keeps
   // its record's frets, moved under the capo; one the capo passes, or an unfingered one, takes the
@@ -77,15 +78,18 @@
     flag.textContent=hostFlags.length ? (hostFlags.length>1?'Chords ':'Chord ')+hostFlags.join(', ')+': '+CAPO_MARK : '';
     flag.hidden=!hostFlags.length;
   }
-  // The written picture of the chord part, on the 48-per-quarter tab grid (20 ticks per step).
+  // The written picture of the chord part, on the 48-per-quarter tab grid (20 ticks per step), with the
+  // notes written on the chord track outside any chord (loose) kept where they are. written: the measures as
+  // the user wrote them, kept wherever no chord is drawn from a pattern.
   // Onsets within an eighth of a group's first note (a strum's spread) share one beat. Display only.
-  function drawPart() {
+  function drawPart(loose=readLoose(),minTicks=0,written=null) {
     if (!hostProgression) return;
     const track=chordTrack(), meta=ensureExchangeMeta();
-    const sorted=[...chordPart].sort((a,b)=>a.startTick-b.startTick || a.midi-b.midi);
+    const sorted=[...chordPart,...loose].sort((a,b)=>a.startTick-b.startTick || a.midi-b.midi);
     const {byChord,lifted}=shapes(track), display=[];
     // A note sits on its shape's string; Tablature's own import keeps those frets (preserve_tab).
     const place=row=>{
+      if (row.string) return {string:row.string,fret:row.fret};
       const frets=byChord.get(row.cid), s=frets ? frets.findIndex((f,i)=>f!==null && lifted[i]+f===row.midi) : -1;
       return s<0 ? {string:null,fret:null} : {string:lifted.length-s,fret:frets[s]};
     };
@@ -96,9 +100,11 @@
       display.push({id:'hc_'+i,trackId:CHORD_TRACK,chordId:row.cid,startTick:at,durationTicks:Math.max(MSE_TICK_SCALE,end-at),
         midi:row.midi,velocity:row.velocity,channel:0,role:'melody_harmony',origin:'pattern',...place(row),articulation:''});
     });
-    const totalTicks=Math.max(0,...sharedChords().map(c=>(c.startTick||0)+(c.durationTicks||0)));
+    const totalTicks=Math.max(minTicks,...sharedChords().map(c=>(c.startTick||0)+(c.durationTicks||0)),...loose.map(r=>r.startTick+r.durationTicks));
     const built=ImportTransaction.buildMeasuresFromNotes(display,track,state.timeSig,meta.sections||[],{totalTicks,fingeringMode:'preserve_tab'});
-    track.measures=built.measures;
+    const bar=getMeasureCapacityTicks(state.timeSig)*MSE_TICK_SCALE, played=new Set(playedChords().map(c=>c.id));
+    const drawn=new Set(chordPart.filter(r=>!played.has(r.cid)).map(r=>Math.floor(r.startTick/bar)));
+    track.measures=built.measures.map((m,mi)=>written?.[mi] && !drawn.has(mi) ? written[mi] : m);
     meta.performanceEvents=(meta.performanceEvents||[]).filter(e=>e.trackId!==CHORD_TRACK).concat(display);
     meta.unresolvedNotes=(meta.unresolvedNotes||[]).filter(e=>e.trackId!==CHORD_TRACK);
     syncTrackMeasureLengths();
@@ -106,7 +112,102 @@
     showFlags();
   }
   // The chord track's sounding rows, or null for any track that plays its own notes.
-  const hostedRows=trackId=>hostProgression && trackId===CHORD_TRACK ? chordPart : null;
+  const hostedRows=trackId=>hostProgression && trackId===CHORD_TRACK ? chordPart.concat(readLoose()) : null;
+  // Chords written in Tablature. A stamp is a beat group on the chord track marked as one chord: it joins
+  // the shared progression as played, sounding exactly its written notes, with its frets as its fingering.
+  const playedChords=()=>sharedChords().filter(c=>c.asPlayed);
+  const inPlayed=t=>playedChords().some(c=>t>=c.startTick && t<c.startTick+c.durationTicks);
+  // The chord track's beats at their absolute 960-PPQ starts.
+  function trackBeats(track) {
+    const cap=getMeasureCapacityTicks(state.timeSig), out=[];
+    (track.measures||[]).forEach((m,mi)=>{
+      let cursor=0;
+      (m.beats||[]).forEach((beat,bi)=>{
+        const d=beatDurationTicks(beat);
+        out.push({mi,bi,beat,startTick:(mi*cap+cursor)*MSE_TICK_SCALE,durationTicks:d*MSE_TICK_SCALE});
+        cursor+=d;
+      });
+    });
+    return out;
+  }
+  // A beat's written notes as sounding rows; string 1 is the highest.
+  const beatRows=(b,track)=>(b.beat.notes||[]).flatMap((n,s)=>{
+    const midi=n ? getSoundingMidi(s,n.fret,track) : null;
+    return midi===null ? [] : [{startTick:b.startTick,durationTicks:b.durationTicks,midi,
+      velocity:dynamicToMidiVelocity(b.beat.dyn,{ghost:n.ghost,tech:n.tech}),string:s+1,fret:Number(n.fret),chordId:n.chordId}];
+  });
+  // Notes written on the chord track in no chord. They sound where they are written and join no chord.
+  function readLoose() {
+    const track=state.tracks.find(t=>t.id===CHORD_TRACK);
+    if (!track) return [];
+    return trackBeats(track).filter(b=>!inPlayed(b.startTick)).flatMap(b=>beatRows(b,track))
+      .filter(r=>!r.chordId).map(({chordId,...r})=>({cid:null,...r}));
+  }
+  // Marks beats from..to (exclusive; to the measure's end when omitted) of measure mIdx as one chord. A chord
+  // already starting there is re-marked in place and keeps its ids; chords starting inside are replaced and
+  // one overlapping from before ends where this one begins. Null when the beats hold no notes.
+  function stamp({mIdx,from=0,to}) {
+    const track=chordTrack();
+    const picked=trackBeats(track).filter(b=>b.mi===mIdx && b.bi>=from && (to===undefined || to===null || b.bi<to));
+    const rows=picked.flatMap(b=>beatRows(b,track));
+    if (!rows.length) return null;
+    const start=picked[0].startTick, end=picked[picked.length-1].startTick+picked[picked.length-1].durationTicks;
+    const midis=[...new Set(rows.map(r=>r.midi))].sort((a,b)=>a-b), rec=ChordRecognitionEngine.recognize(midis);
+    const capo=track.type==='bass'?0:Number(state.capo||0);
+    const standard=[...getTrackTuning(track).midi].reverse().join()==='40,45,50,55,59,64';
+    // Frets low E to high E, above the nut: each string's first written fret plus the capo.
+    const frets=standard ? [6,5,4,3,2,1].map(n=>{const r=rows.find(x=>x.string===n); return r ? r.fret+capo : null;}) : null;
+    const fingered=Harmonia.fingering.record({midis,frets,key:Harmonia.fingering.chordKey(rec.pitchClasses,midis[0])});
+    const minTicks=(track.measures||[]).length*getMeasureCapacityTicks(state.timeSig)*MSE_TICK_SCALE;
+    const [num,den]=String(state.timeSig||'4/4').split('/').map(Number);
+    hostProgression||={format:'MusicStudioExchange',schemaVersion:'1.0.0',metadata:{ticksPerQuarter:960,timeSignature:{numerator:num||4,denominator:den||4}},
+      sections:[],tracks:[{id:CHORD_TRACK,name:'Chords (linked)',role:'guitar',channel:0}],chords:[],noteEvents:[]};
+    const prev=deepClone(hostProgression.chords||[]), same=sharedChords().find(c=>(c.startTick||0)===start), gone=new Set();
+    const kept=sharedChords().filter(c=>{
+      if (c===same) return false;
+      const at=c.startTick||0;
+      if (at>=start && at<end) { gone.add(c.id); return false; }
+      if (at<start && at+(c.durationTicks||0)>start) c.durationTicks=start-at;
+      return true;
+    });
+    const ids=new Set((hostProgression.chords||[]).map(c=>c.id));
+    let n=1;
+    while (ids.has('tc_'+n)) n++;
+    const id=same?.id||'tc_'+n;
+    const {noteEventIds,derivedFromNoteEventIds,...base}=same||{};
+    const chord={...base,id,trackId:base.trackId||CHORD_TRACK,startTick:start,durationTicks:end-start,symbol:rec.symbol,
+      rootPitchClass:rec.rootPitchClass,bassPitchClass:rec.bassPitchClass,quality:rec.quality,pitchClasses:rec.pitchClasses,
+      resolvedMidiNotes:midis,inversion:rec.inversion,voicingMode:'exact_midi',asPlayed:true,
+      extensions:{...base.extensions,harmonia:{...base.extensions?.harmonia,fingered}}};
+    gone.add(id);
+    const earlier=new Set(kept.filter(c=>c.asPlayed).map(c=>c.id));
+    const notes=rows.map((r,i)=>({id:'tn_'+id+'_'+i,trackId:chord.trackId,chordId:id,startTick:r.startTick,durationTicks:r.durationTicks,
+      midi:r.midi,velocity:r.velocity,channel:0,role:'performance',origin:'tablature',string:r.string,fret:r.fret}));
+    hostProgression.noteEvents=(hostProgression.noteEvents||[]).filter(e=>!gone.has(e.chordId) &&
+      !(earlier.has(e.chordId) && e.startTick>=start)).concat(notes);
+    const next=[...kept,chord].sort((a,b)=>(a.startTick||0)-(b.startTick||0));
+    hostProgression.chords=Harmonia.chordIds.carry(prev,next).chords;
+    hostCids.remember(hostProgression);
+    renderPart(undefined,minTicks,track.measures);
+    freshHistory();
+    const made=hostProgression.chords.find(c=>c.id===id);
+    return {cid:Harmonia.chordIds.of(made),midis:[...midis],frets:frets&&[...frets]};
+  }
+  const stamps=()=>playedChords().map(c=>({cid:Harmonia.chordIds.of(c),startTick:c.startTick,durationTicks:c.durationTicks,
+    symbol:String(c.symbol||''),midis:[...(c.resolvedMidiNotes||[])],frets:c.extensions?.harmonia?.fingered?.frets??null}));
+  // The toolbar's Mark as chord: the selected beat to the end of its measure, or to the next chord written here.
+  function markChord() {
+    const track=getActiveTrack();
+    if (track?.id!==CHORD_TRACK) return;
+    const {mIdx,bIdx}=state.selected, beats=trackBeats(track).filter(b=>b.mi===mIdx), at=beats[bIdx]?.startTick;
+    if (at===undefined) return;
+    const stop=Math.min(Infinity,...playedChords().map(c=>c.startTick).filter(t=>t>at));
+    const to=beats.findIndex(b=>b.startTick>=stop);
+    const made=stamp({mIdx,from:bIdx,to:to<0?undefined:to});
+    if (!made) return;
+    clampSelection();
+    renderAll();
+  }
   // Chord-part notes play exactly as rendered: no Tablature swing or humanize on top of the pattern's.
   const hostExact=ev=>!!hostedRows(ev?.trackId);
   // The resolved performance with the chord track's tab beats replaced by the chord part.
@@ -313,7 +414,7 @@
         const id='ne_'+r.cid+'_'+i;
         if (!links.has(r.cid)) links.set(r.cid,[]);
         links.get(r.cid).push(id);
-        return {id,trackId:chord?.trackId||mse.tracks?.[0]?.id,sectionId:chord?.sectionId,chordId:r.cid,role:'performance',origin:'pattern',
+        return {id,trackId:chord?.trackId||mse.tracks?.[0]?.id,sectionId:chord?.sectionId,chordId:r.cid,role:'performance',origin:chord?.asPlayed?'tablature':'pattern',
           startTick:r.startTick,durationTicks:r.durationTicks,midi:r.midi,velocity:r.velocity,channel:0};
       });
       mse.chords=mse.chords.map(c=>links.has(c.id)?{...c,noteEventIds:links.get(c.id)}:c);
@@ -329,6 +430,7 @@
       renderPart();
     },
     // The shared chords, in the shape Circle of Fifths gives them.
+    stamp,stamps,
     chords:()=>sharedChords().map(c=>({id:c.id,startTick:c.startTick||0,durationTicks:c.durationTicks||0,midi:sounding(c),
       asPlayed:!!c.asPlayed,style:'tab',symbol:String(c.symbol||'')})),
     load(text) {
@@ -341,6 +443,7 @@
         if (ext) delete ext.harmonia;
         if (!tryRestoreFromJson(JSON.stringify(native))) throw Error('tab declined snapshot');
         hostProgression=shared;
+        ensureChordTrack();
         // The head's cids when the workspace passes them, else the snapshot's own.
         const cids=Array.isArray(doc.hostCids) ? doc.hostCids : doc.cids;
         if (Array.isArray(cids)) hostCids.restore(cids); else hostCids.remember(hostProgression);
@@ -356,6 +459,7 @@
       const owned=state.tracks.filter(t=>t.id!==CHORD_TRACK);
       const ownEvents=(meta.performanceEvents||[]).filter(e=>e.trackId!==CHORD_TRACK);
       const ownUnresolved=(meta.unresolvedNotes||[]).filter(e=>e.trackId!==CHORD_TRACK);
+      const loose=readLoose();
       // The editable progression goes through Tablature's own import, onto the chord track.
       const chords=(doc.chords||[]).map(({noteEventIds,derivedFromNoteEventIds,...c})=>({...c,trackId:CHORD_TRACK,resolvedMidiNotes:sounding(c)}));
       const result=ImportTransaction.commit({...doc,tracks:[{id:CHORD_TRACK,name:'Chords (linked)',role:'guitar',channel:0}],noteEvents:[],chords},
@@ -371,7 +475,7 @@
       meta.unresolvedNotes=(meta.unresolvedNotes||[]).filter(e=>e.trackId===CHORD_TRACK).concat(ownUnresolved);
       // They slide with the chords they were written over, into the new progression's meter.
       slideOwned(before,oldChords,slideChords(doc),fromTs);
-      renderPart();
+      renderPart(loose);
       syncControlsFromState();
       freshHistory();
     },
@@ -415,7 +519,42 @@
   if (capoSelect && !capoSelect.querySelector('option[value="6"]'))
     capoSelect.querySelector('option[value="7"]')?.before(Object.assign(document.createElement('option'),{value:'6',textContent:'Capo 6'}));
   document.addEventListener('change',e=>{ if (e.target?.id==='capoSelect' && hostProgression) drawPart(); });
+  // The chord track is there from the start, to write chords on; the track the user had stays selected.
+  function ensureChordTrack() {
+    if (state.tracks.some(t=>t.id===CHORD_TRACK)) return;
+    chordTrack();
+    state.activeTrackIdx=(state.activeTrackIdx||0)+1;
+    syncTrackMeasureLengths();
+  }
+  // Whatever replaces the tracks (boot's restore, a new project, a file), the chord track comes back.
+  const baseRenderAll=renderAll;
+  renderAll=function() { ensureChordTrack(); return baseRenderAll.apply(this,arguments); };
+  // Each stamp's notes are outlined on the chord track, its chord named above its first beat.
+  document.head.appendChild(Object.assign(document.createElement('style'),{textContent:
+    '.tab-cell.tab-stamped{outline:1px solid var(--emerald);outline-offset:1px}'+
+    '.stamp-symbol{display:block;color:var(--emerald);font-size:10px;line-height:1.1;white-space:nowrap}'+
+    '#markChordBtn{margin-left:8px;padding:2px 8px;font-size:11px}'}));
+  const markBtn=Object.assign(document.createElement('button'),{id:'markChordBtn',type:'button',className:'btn',textContent:'Mark as chord',
+    title:'Mark the selected beat to the end of its measure as one chord of the shared progression'});
+  markBtn.addEventListener('click',markChord);
+  document.getElementById('detectedChordReadout')?.after(markBtn);
+  const baseRenderGrid=renderGrid;
+  renderGrid=function() {
+    baseRenderGrid();
+    const track=getActiveTrack(), on=track?.id===CHORD_TRACK;
+    markBtn.hidden=!on;
+    if (!on) return;
+    const grid=document.getElementById('measuresGrid'), beats=trackBeats(track);
+    for (const c of playedChords()) {
+      const inside=beats.filter(b=>b.startTick>=c.startTick && b.startTick<c.startTick+c.durationTicks);
+      inside.forEach(b=>b.beat.notes.forEach((n,s)=>{
+        if (n) grid.querySelector(`.tab-cell[data-m="${b.mi}"][data-b="${b.bi}"][data-s="${s}"]`)?.classList.add('tab-stamped');
+      }));
+      const th=inside[0] && grid.querySelector(`th.dur-hdr[data-hdr-m="${inside[0].mi}"][data-hdr-b="${inside[0].bi}"]`);
+      if (th) th.prepend(Object.assign(document.createElement('span'),{className:'stamp-symbol',textContent:String(c.symbol||'')}));
+    }
+  };
   // Test and diagnostics handle. hostAudio is declared by the bridge, after this hook.
   window.__HARMONIA_TAB__={editor,chordTrack,hostedRows,get chordPart(){return chordPart},get hostAudio(){return hostAudio},get playback(){return playback},get flags(){return hostFlags},
-    get slideFlags(){return slideFlags},get state(){return state},ownedEvents:()=>ownedEvents(state.timeSig),
+    get slideFlags(){return slideFlags},stamp,stamps,get state(){return state},ownedEvents:()=>ownedEvents(state.timeSig),
     performanceEvents:()=>TimelineResolver.resolveProjectPerformanceEvents({scope:'entire'}).noteEvents,makeTrack,makePercussionTrack};

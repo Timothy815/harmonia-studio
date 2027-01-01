@@ -17,11 +17,14 @@
     return JSON.stringify([sections,chords,notes,patterns,...(m[0]===4&&m[1]===4?[]:[m]),...(capo?[capo]:[])]);
   }
   // Notes rendered from chords belong to one editor's groove and instrument; each editor renders its own.
+  // An as-played chord's notes are the chord itself, as written, and travel with it.
   function progression(mse) {
     if(!mse?.chords?.length) return mse;
+    const played=mse.chords.filter(c=>c.asPlayed===true), own=new Set(played.map(c=>c.id));
+    const keep=new Set(played.flatMap(c=>c.noteEventIds||[]));
     const linked=new Set(mse.chords.flatMap(c=>[...(c.noteEventIds||[]),...(c.derivedFromNoteEventIds||[])]));
-    const strip=({noteEventIds,derivedFromNoteEventIds,...chord})=>chord;
-    return {...mse,chords:mse.chords.map(strip),noteEvents:(mse.noteEvents||[]).filter(n=>!n.chordId && !linked.has(n.id))};
+    const strip=({noteEventIds,derivedFromNoteEventIds,...chord})=>chord.asPlayed===true && noteEventIds ? {...chord,noteEventIds} : chord;
+    return {...mse,chords:mse.chords.map(strip),noteEvents:(mse.noteEvents||[]).filter(n=>n.chordId ? own.has(n.chordId) && keep.has(n.id) : !linked.has(n.id))};
   }
   // owned: editors whose own tracks outlive a progression change; they load their older snapshot before it.
   function create({storage,key='harmonia.harmony.head',decorate=m=>m,owned=[]}) {
@@ -56,6 +59,12 @@
       const mse=decorate(progression(await call('export'))), snapshot=await call('snapshot'), value=digest(mse), current=head();
       const empty=!mse?.chords?.length && !mse?.noteEvents?.length;
       // An editor's own rendering of the head it loaded is not a change.
+      // An editor with owned tracks and no chords has nothing to say about the progression: its snapshot is
+      // kept, never current, so its next visit loads the head over it.
+      if(current && empty && owned.includes(app)) {
+        current.natives[app]={revision:0,snapshot}; save();
+        return {published:false,revision:current.revision};
+      }
       if(current ? current.digest===value || current.loaded?.[app]===value : empty) {
         if(current) { current.natives[app]={revision:current.revision,snapshot}; save(); seenBy[app]=current.revision; }
         return {published:false,revision:current?.revision||0};

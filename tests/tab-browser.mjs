@@ -3,6 +3,7 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {readMidi} from './smf.mjs';
 const {chromium}=createRequire(import.meta.url)(process.argv[2] || 'playwright');
 const browser=await chromium.launch({executablePath:process.argv[3]});
 try {
@@ -325,6 +326,82 @@ try {
   assert.deepEqual((await project()).tracks.map(x=>x.id),kept,'Tablature\'s own tracks come back from the opened file');
   assert.deepEqual(await leadStart(),leadKept,'the lead note is where it was saved');
   assert.equal(await chordTracks(),1,'one chord track');
+
+  // A fresh workspace, with its own page and no head.
+  const fresh=async()=>{
+    const p=await browser.newPage({viewport:{width:1500,height:950}});
+    p.on('pageerror',e=>errors.push(e.message));
+    p.on('dialog',d=>d.accept());
+    p.setDefaultTimeout(25000);
+    await p.addInitScript(()=>{try{if(!sessionStorage.getItem('tabFresh')){sessionStorage.clear();localStorage.clear();sessionStorage.setItem('tabFresh','1')}}catch{}});
+    await p.goto('http://127.0.0.1:8732/?workspace');
+    await p.locator('#patterns .pstep').first().waitFor();
+    await p.waitForTimeout(800);
+    const fr=()=>p.frameLocator('#editors iframe:not([hidden])');
+    return {p,fr,tf:()=>p.frames().find(f=>f.url().includes('/editors/tab.html')),go:async id=>{await p.click('#'+id);await p.waitForTimeout(1500)}};
+  };
+  const cmp=(a,b)=>{for(let i=0;i<a.length;i++) if(a[i]!==b[i]) return a[i]<b[i]?-1:1; return 0};
+  const midiRows=bytes=>readMidi(bytes).map(([s,d,m,v])=>[Math.round(s*960),Math.round(d*960),m,v]).sort(cmp);
+  const download=async(p,where)=>{
+    const dl=p.waitForEvent('download');
+    await where.locator('#exportMidiBtn').dispatchEvent('click');
+    const chunks=[];for await(const c of await (await dl).createReadStream()) chunks.push(c);
+    return new Uint8Array(Buffer.concat(chunks));
+  };
+
+  // from-scratch progression arrives in Tonnetz MIDI-equal
+  {
+    const {p,fr,tf,go}=await fresh();
+    await fr().locator('#btnClearSec').click();
+    await p.waitForTimeout(500);
+    await go('tab');
+    assert.equal(await p.evaluate(()=>Harmonia.sync.head()),null,'no head yet');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    await tab.locator('[data-tr-sel="0"]').click();
+    assert.equal(await tf().evaluate(()=>window.__HARMONIA_TAB__.state.tracks[window.__HARMONIA_TAB__.state.activeTrackIdx].id),'harmonia-chords','the chord track is there to write on');
+    // C, Am, F and G, strummed in different rhythms; string 0 is high E.
+    const shapes=[{4:3,3:2,2:0,1:1,0:0},{4:0,3:2,2:2,1:1,0:0},{3:3,2:2,1:1,0:1},{5:3,4:2,3:0,2:0,1:0,0:3}];
+    const beats=[[0,4],[0,2,4,6],[0],[0,6]];
+    for (const [m,shape] of shapes.entries()) {
+      for (const b of beats[m]) for (const [s,f] of Object.entries(shape)) {
+        await tab.locator(`.tab-cell[data-m="${m}"][data-b="${b}"][data-s="${s}"]`).click();
+        await p.keyboard.press(String(f));
+      }
+      await tab.locator(`.tab-cell[data-m="${m}"][data-b="0"][data-s="0"]`).click();
+      await tab.locator('#markChordBtn').click();
+    }
+    const stamps=await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.stamps());
+    assert.deepEqual(stamps.map(s=>s.symbol),['C','Am','F','G'],'each stamp is recognized');
+    assert.equal(await tab.locator('.stamp-symbol').count(),4,'each stamp shows its symbol');
+    assert.ok(await tab.locator('.tab-stamped').count()>0,'stamped notes are outlined');
+    const tabRows=midiRows(await download(p,tab));
+    await go('tonnetz');
+    await fr().locator('#pedalBassSelect').selectOption('none');
+    await p.waitForTimeout(500);
+    const roots=await fr().locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange().chords.map(c=>c.rootPitchClass));
+    assert.deepEqual(roots,[0,9,5,7],'Tonnetz shows the four chords with their roots');
+    assert.deepEqual(midiRows(await download(p,fr())),tabRows,'Tonnetz MIDI equals the chord track as written');
+    const ids=await p.evaluate(()=>Harmonia.sync.head().mse.chords.map(c=>c.id));
+    for (const id of ids) {
+      for(let i=0;i<40&&!await p.evaluate(id=>!!Harmonia.patternStore.entry(id),id);i++) await p.waitForTimeout(250);
+      const e=await p.evaluate(id=>Harmonia.patternStore.entry(id),id);
+      assert.equal(e.asPlayed,true,'the drawer shows the chord as played');
+      assert.equal(e.locked,true,'an as-played chord is locked');
+    }
+    await p.close();
+  }
+
+  // empty tab does not clear head
+  {
+    const {p,fr,go}=await fresh();
+    const count=()=>fr().locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.length);
+    while(await count()<6) await fr().locator('#btnAddCurrent').click();
+    await p.waitForTimeout(800);
+    await go('tab');
+    await go('cube');
+    assert.equal(await p.evaluate(()=>Harmonia.sync.head().mse.chords.length),6,'the head keeps its six chords');
+    await p.close();
+  }
 
   assert.deepEqual(errors,[]);
   console.log('tab-browser: ok');
