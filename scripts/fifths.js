@@ -192,7 +192,7 @@
       events.push({startTick:seg.startTick16+start-from,ticks:p.ticks,mdDur:p.md,xmlType:p.xmlType,dotted:p.dotted,
         action:g?'D':'-',kind:g?'note':'rest',notes:g?[...g.midis].sort((x,y)=>x-y).map(hostNoteRec):[],
         tieStart:Boolean(g)&&(i<parts.length-1||tieStart),tieStop:Boolean(g)&&(i>0||tieStop),
-        segSlot:harmony?seg.slot:null,tonicPc,modeKey});
+        segSlot:harmony?seg.slot:null,tonicPc,modeKey,hostSeg:seg});
       harmony=false; start+=p.ticks;
     });
     for (const g of groups) {
@@ -204,6 +204,110 @@
     }
     if (cursor<to) push(cursor,to-cursor,null);
     return events;
+  }
+  // The MusicXML staves of one measure at PPQ 960, so patterned chords keep their exact strum, swing and
+  // durations: the notes the MIDI plays, written like Tonnetz (same-length onsets share a voice, ties at barlines).
+  const HOST_XML_DIV=960;
+  const HOST_XML_DURS=[[3840,'whole',0],[3360,'half',2],[2880,'half',1],[1920,'half',0],[1680,'quarter',2],
+    [1440,'quarter',1],[960,'quarter',0],[840,'eighth',2],[720,'eighth',1],[640,'quarter',0,true],[480,'eighth',0],
+    [420,'16th',2],[360,'16th',1],[320,'eighth',0,true],[240,'16th',0],[180,'32nd',1],[160,'16th',0,true],[120,'32nd',0],[60,'64th',0]]
+    .map(([ticks,type,dots,triplet])=>({ticks,type,dots,triplet:Boolean(triplet)}));
+  function hostXmlDurations(ticks) {
+    const exact=HOST_XML_DURS.find(d=>d.ticks===ticks);
+    if (exact) return [exact];
+    const parts=[];
+    for (let rem=ticks; rem>0;) {
+      const d=HOST_XML_DURS.find(x=>!x.triplet && x.ticks<=rem) || {ticks:rem,type:'128th',dots:0,triplet:false};
+      parts.push(d); rem-=d.ticks;
+    }
+    return parts;
+  }
+  const hostXmlType=d=>`<type>${d.type}</type>${'<dot/>'.repeat(d.dots)}`+
+    (d.triplet?'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>':'');
+  // A patterned chord's notes inside this measure, in ticks from the barline.
+  function hostSegNotes(seg) {
+    const total=(seg.hostTotal16||seg.durTicks16)*240, from=(seg.hostOffset16||0)*240, to=from+seg.durTicks16*240;
+    const notes=hostedSlotNotes(seg.slot,0,total,hostCapo());
+    const tonicPc=seg.tonicPc===undefined?state.tonicPc:seg.tonicPc, modeKey=seg.modeKey===undefined?state.modeKey:seg.modeKey;
+    return notes.filter(e=>e.startTick<to && e.startTick+e.durationTicks>from).map(e=>{
+      const s=Math.max(from,e.startTick), end=Math.min(to,e.startTick+e.durationTicks);
+      return {start:seg.startTick16*240+s-from,dur:end-s,midi:e.midi,tieStop:e.startTick<from,tieStart:e.startTick+e.durationTicks>to,
+        mute:false,rec:hostNoteRec(e.midi),tonicPc,modeKey};
+    });
+  }
+  // Writes both staves of measure m into out; events are the native 16th-grid events of the measure.
+  function hostXmlMeasure(out,m,events,includeTab,emitHarmony,tieVoices) {
+    const notes=[], harmonies=[], hosted=new Set();
+    for (const ev of events) {
+      const tonicPc=ev.tonicPc!==undefined?ev.tonicPc:m.tonicPc, modeKey=ev.modeKey||m.modeKey;
+      if (ev.segSlot) harmonies.push({tick:ev.startTick*240,slot:ev.segSlot,tonicPc,modeKey});
+      if (ev.hostSeg) { hosted.add(ev.hostSeg); continue; }
+      if (ev.kind==='rest') continue;
+      for (const n of ev.notes) notes.push({start:ev.startTick*240,dur:ev.ticks*240,midi:n.soundingMidi,tieStop:ev.tieStop,
+        tieStart:ev.tieStart,mute:ev.kind==='mute',rec:n,tonicPc,modeKey});
+    }
+    hosted.forEach(seg=>notes.push(...hostSegNotes(seg)));
+    const measureTicks=3840, spell=(n)=>midiToSpelledPitch(n.midi,n.tonicPc,n.modeKey,state.spellingPref);
+    const staff=(staffNum,firstVoice)=>{
+      const own=staffNum===2?notes.filter(n=>n.rec.tabStr!==null):notes;
+      own.sort((a,b)=>a.start-b.start||b.dur-a.dur||a.midi-b.midi);
+      const clusters=[];
+      for (const n of own) {
+        const pref=n.tieStop?tieVoices.get(staffNum+':'+n.midi)||null:null;
+        const c=clusters.find(c=>c.start===n.start && c.dur===n.dur && c.pref===pref && !c.items.some(i=>i.midi===n.midi));
+        if (c) c.items.push(n); else clusters.push({start:n.start,dur:n.dur,pref,items:[n]});
+      }
+      const voices=[];
+      for (const c of clusters) {
+        let v=c.pref && voices.find(v=>v.num===c.pref && v.end<=c.start);
+        v=v || voices.find(v=>v.end<=c.start);
+        if (!v) { v={num:firstVoice+voices.length,end:0,clusters:[]}; voices.push(v); }
+        v.clusters.push(c); v.end=c.start+c.dur;
+        c.items.forEach(i=>{ if (i.tieStart) tieVoices.set(staffNum+':'+i.midi,v.num); else tieVoices.delete(staffNum+':'+i.midi); });
+      }
+      if (!voices.length) voices.push({num:firstVoice,end:0,clusters:[]});
+      const pending=staffNum===1?harmonies.slice().sort((a,b)=>a.tick-b.tick):[];
+      const harmonyUpTo=(tick,clusterStart)=>{
+        while (pending.length && pending[0].tick<=tick) {
+          const h=pending.shift();
+          emitHarmony(h.slot,h.tonicPc,h.modeKey);
+          if (clusterStart!==undefined && h.tick>clusterStart && out[out.length-1]==='      </harmony>')
+            out.splice(out.length-1,0,`        <offset>${h.tick-clusterStart}</offset>`);
+        }
+      };
+      voices.forEach((v,vi)=>{
+        if (vi>0) out.push(`      <backup><duration>${measureTicks}</duration></backup>`);
+        const rest=(from,to)=>{
+          const cuts=vi===0?pending.map(h=>h.tick).filter(t=>t>from && t<to):[];
+          [from,...cuts,to].forEach((a,i,all)=>{
+            if (i===all.length-1) return;
+            if (vi===0) harmonyUpTo(a);
+            if (vi>0) { out.push(`      <forward><duration>${all[i+1]-a}</duration><voice>${v.num}</voice><staff>${staffNum}</staff></forward>`); return; }
+            hostXmlDurations(all[i+1]-a).forEach(d=>out.push(`      <note><rest/><duration>${d.ticks}</duration><voice>${v.num}</voice>${hostXmlType(d)}<staff>${staffNum}</staff></note>`));
+          });
+        };
+        let cursor=0;
+        for (const c of v.clusters) {
+          if (c.start>cursor) rest(cursor,c.start);
+          if (vi===0) harmonyUpTo(c.start+c.dur-1,c.start);
+          const parts=hostXmlDurations(c.dur);
+          parts.forEach((d,pi)=>c.items.forEach((n,ni)=>{
+            const p=spell(n), stop=n.tieStop||pi>0, start=n.tieStart||pi<parts.length-1;
+            const ties=`${stop?'<tie type="stop"/>':''}${start?'<tie type="start"/>':''}`;
+            const tied=`${stop?'<tied type="stop"/>':''}${start?'<tied type="start"/>':''}`;
+            const tech=staffNum===2?`<technical><string>${n.rec.tabStr}</string><fret>${n.rec.fret}</fret></technical>`:'';
+            out.push(`      <note>${ni?'<chord/>':''}<pitch><step>${p.step}</step>${p.alter?`<alter>${p.alter}</alter>`:''}<octave>${p.octave}</octave></pitch>`+
+              `<duration>${d.ticks}</duration>${ties}<voice>${v.num}</voice>${hostXmlType(d)}${n.mute?'<notehead>x</notehead>':''}`+
+              `<staff>${staffNum}</staff>${tied||tech?`<notations>${tied}${tech}</notations>`:''}</note>`);
+          }));
+          cursor=c.start+c.dur;
+        }
+        if (cursor<measureTicks) rest(cursor,measureTicks);
+        if (vi===0) harmonyUpTo(measureTicks);
+      });
+    };
+    staff(1,1);
+    if (includeTab) { out.push(`      <backup><duration>${measureTicks}</duration></backup>`); staff(2,5); }
   }
   const editor = {
     id:'fifths', version:'5.1.3',

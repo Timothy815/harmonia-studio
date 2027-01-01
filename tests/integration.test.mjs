@@ -489,40 +489,44 @@ test('fifths MusicXML plays the drawer pattern',async()=>{
   assert.deepEqual(h.errors,[]);
 });
 
-// Staff-1 notes of each measure as {bar,midi,start16,dur16,tieStart,tieStop}, internal ties merged.
+// Staff-1 notes of each measure as {bar,midi,start,dur,tieStart,tieStop} in ticks (PPQ 960), internal ties merged.
 function xmlNotes(xml,range=[0,Infinity]) {
   const STEP={C:0,D:2,E:4,F:5,G:7,A:9,B:11}, raw=[];
+  const div=Number(xml.match(/<divisions>(\d+)<\/divisions>/)[1]), ticks=d=>d*960/div;
   for (const [,num,body] of xml.matchAll(/<measure number="(\d+)"[^>]*>([\s\S]*?)<\/measure>/g)) {
+    const bar=(Number(num)-1)*3840;
     let cursor=0, last=0;
-    for (const n of body.split('<backup>')[0].split('<note').slice(1)) {
-      const dur=Number(n.match(/<duration>(\d+)/)[1]);
+    for (const [tok,back,fwd,n] of body.matchAll(/<backup>\s*<duration>(\d+)<\/duration>|<forward>\s*<duration>(\d+)<\/duration>|<note[ >]([\s\S]*?)<\/note>/g)) {
+      if (back) {cursor-=ticks(Number(back));continue}
+      if (fwd) {cursor+=ticks(Number(fwd));continue}
+      const dur=ticks(Number(n.match(/<duration>(\d+)/)[1]));
       if (n.includes('<chord/>')) cursor=last; else last=cursor;
-      if (!n.includes('<rest')) raw.push({bar:Number(num),midi:12*(Number(n.match(/<octave>(-?\d+)/)[1])+1)+STEP[n.match(/<step>(\w)/)[1]]+Number(n.match(/<alter>(-?\d+)/)?.[1]||0),
-        start16:(Number(num)-1)*16+cursor,dur16:dur,tieStart:n.includes('<tie type="start"/>'),tieStop:n.includes('<tie type="stop"/>')});
+      if (!n.includes('<rest') && !n.includes('<staff>2</staff>')) raw.push({bar:Number(num),midi:12*(Number(n.match(/<octave>(-?\d+)/)[1])+1)+STEP[n.match(/<step>(\w)/)[1]]+Number(n.match(/<alter>(-?\d+)/)?.[1]||0),
+        start:bar+cursor,dur,tieStart:n.includes('<tie type="start"/>'),tieStop:n.includes('<tie type="stop"/>')});
       cursor=last+dur;
     }
   }
   // Every tie start in the checked range is stopped by the same pitch where it ends.
-  for (const r of raw.filter(r=>r.tieStart && r.start16>=range[0] && r.start16<range[1]))
-    assert.ok(raw.some(o=>o.midi===r.midi && o.tieStop && o.start16===r.start16+r.dur16),'tie start '+JSON.stringify(r)+' is stopped');
+  for (const r of raw.filter(r=>r.tieStart && r.start>=range[0] && r.start<range[1]))
+    assert.ok(raw.some(o=>o.midi===r.midi && o.tieStop && o.start===r.start+r.dur),'tie start '+JSON.stringify(r)+' is stopped');
   const out=[];
-  for (const r of raw.sort((a,b)=>a.start16-b.start16||a.midi-b.midi)) {
-    const prev=out.find(o=>o.bar===r.bar && o.midi===r.midi && o.tieStart && o.start16+o.dur16===r.start16);
-    if (prev && r.tieStop) Object.assign(prev,{dur16:prev.dur16+r.dur16,tieStart:r.tieStart}); else out.push({...r});
+  for (const r of raw.sort((a,b)=>a.start-b.start||a.midi-b.midi)) {
+    const prev=out.find(o=>o.bar===r.bar && o.midi===r.midi && o.tieStart && o.start+o.dur===r.start);
+    if (prev && r.tieStop) Object.assign(prev,{dur:prev.dur+r.dur,tieStart:r.tieStart}); else out.push({...r});
   }
   return out;
 }
-// renderChord notes in 16ths, clipped per bar and tied only where a note really crosses the barline (as Tonnetz does).
+// renderChord notes in ticks, clipped per bar and tied only where a note really crosses the barline (as Tonnetz does).
 function expectedBars(c,pattern,P) {
   const out=[];
   for (const e of P.renderChord({...c,startTick:0},pattern,0)) {
-    const on=Math.round((c.startTick+e.startTick)/240), end=Math.round((c.startTick+e.startTick+e.durationTicks)/240);
-    for (let s=on; s<end; s=Math.floor(s/16)*16+16) {
-      const e16=Math.min(end,Math.floor(s/16)*16+16);
-      out.push({bar:Math.floor(s/16)+1,midi:e.midi,start16:s,dur16:e16-s,tieStart:e16<end,tieStop:s>on});
+    const on=c.startTick+e.startTick, end=on+e.durationTicks;
+    for (let s=on; s<end; s=Math.floor(s/3840)*3840+3840) {
+      const e2=Math.min(end,Math.floor(s/3840)*3840+3840);
+      out.push({bar:Math.floor(s/3840)+1,midi:e.midi,start:s,dur:e2-s,tieStart:e2<end,tieStop:s>on});
     }
   }
-  return out.sort((a,b)=>a.start16-b.start16||a.midi-b.midi);
+  return out.sort((a,b)=>a.start-b.start||a.midi-b.midi);
 }
 async function fifthsXml(h) {
   let blob=null;
@@ -533,8 +537,8 @@ async function fifthsXml(h) {
   return blob.text();
 }
 // The patterned chord's notes; native chords keep native CoF notation.
-const within=(c,xml)=>{const range=[c.startTick/240,(c.startTick+c.durationTicks)/240];
-  return xmlNotes(xml,range).filter(n=>n.start16>=range[0] && n.start16<range[1]);};
+const within=(c,xml)=>{const range=[c.startTick,c.startTick+c.durationTicks];
+  return xmlNotes(xml,range).filter(n=>n.start>=range[0] && n.start<range[1]);};
 test('fifths MusicXML bars follow a 2-bar pattern',async()=>{
   const h=await open('fifths');
   h.call('activate');

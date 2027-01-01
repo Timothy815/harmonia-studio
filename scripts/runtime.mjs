@@ -118,6 +118,15 @@ export function runtime(app) {
             segEvs[0].tieStop = true;
           }
           if (!hostedEvs && seg.continuesToNextBar && segEvs.length && segEvs[segEvs.length - 1].kind === 'note') {`);
+    // MusicXML is written at PPQ 960 (scripts/fifths.js hostXmlMeasure), so patterned chords keep the notes the MIDI plays.
+    replace('          out.push(`        <divisions>4</divisions>`);','          out.push(`        <divisions>${HOST_XML_DIV}</divisions>`);');
+    replace('      measures.forEach((m, idx) => {\n        out.push(`    <measure number="${m.measureNumber}">`);',
+      '      const hostTieVoices = new Map();\n      measures.forEach((m, idx) => {\n        out.push(`    <measure number="${m.measureNumber}">`);');
+    replace(`        emitVoice(1, 1);
+        if (includeTab) {
+          out.push(\`      <backup><duration>\${measureTicks}</duration></backup>\`);
+          emitVoice(2, 2);
+        }`,`        hostXmlMeasure(out, m, events, includeTab, emitHarmonyForSlot, hostTieVoices);`);
     // The drawer replaces the native rhythm presets: they are never written while hosted, so they round-trip unchanged.
     insert('      const applyRhythmById = (id) => {','        if (hostPatterns.enabled) return;');
     replace('          const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n          slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n',
