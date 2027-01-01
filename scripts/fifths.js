@@ -201,7 +201,20 @@
       const project=CircleOfFifthsFileExchange.serializeNativeProject();
       return hostSections ? {...project,hostShared:{sections:hostSections,extras:hostExtras}} : project;
     },
-    performance:()=>hostWriteBack(hostSounding(CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'editable_progression'}))),
+    // The export carries each chord's rendered notes (its drawer pattern, or the native rhythm), as Cube
+    // Dance and Tonnetz do, so the workspace Export matches the MIDI. The standalone complete_performance
+    // profile marks its chords analysis-only, which other editors would not play, so the chords stay the
+    // editable ones and only gain their note links. The sync drops chord-rendered notes, so the shared
+    // progression is the editable one.
+    performance() {
+      const editable=CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'editable_progression'});
+      const complete=CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'complete_performance'});
+      const links=new Map(complete.chords.map(c=>[c.id,c.noteEventIds||[]]));
+      const linked=new Set([...links.values()].flat());
+      const mse={...editable,chords:editable.chords.map(c=>links.get(c.id)?.length?{...c,noteEventIds:links.get(c.id)}:c),
+        noteEvents:[...(editable.noteEvents||[]),...(complete.noteEvents||[]).filter(n=>linked.has(n.id))]};
+      return hostWriteBack(hostSounding(mse));
+    },
     load(text) {
       const doc=JSON.parse(text);
       if (doc?.type==='cof_studio_project') {
