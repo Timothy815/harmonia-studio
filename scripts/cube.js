@@ -64,11 +64,13 @@
   var hostPlayStart=null;
   // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js); the native snapshot keeps them.
   const hostCids=Harmonia.chordIds.track();
+  // Chords whose steps own their notes go out as played, so the shared progression keeps those notes.
+  const hostAsPlayed=mse=>{ const played=new Set(editor.chords().filter(c=>c.asPlayed).map(c=>c.id)); if (played.size) mse.chords=(mse.chords||[]).map(c=>played.has(c.id)?{...c,asPlayed:true}:c); return mse; };
   const editor = {
     id:'cube', version:APP_VERSION,
     title:()=>state.projectTitle, playing:()=>state.isPlaying,
     snapshot:()=>({...buildNativeProjectPayload(),hostCids:hostCids.save()}),
-    performance:()=>hostCids.stamp(buildMusicStudioExchange('performance')),
+    performance:()=>hostCids.stamp(hostAsPlayed(buildMusicStudioExchange('performance'))),
     stop:()=>{stopPlayback(); AudioEngine.silence()},
     arm:()=>AudioEngine.unmute(),
     selected:()=>(state.sections[state.activeSection]||[])[state.selectedStepIndex]?.id??null,

@@ -349,17 +349,10 @@ try {
     return new Uint8Array(Buffer.concat(chunks));
   };
 
-  // from-scratch progression arrives in Tonnetz MIDI-equal
-  {
-    const {p,fr,tf,go}=await fresh();
-    await fr().locator('#btnClearSec').click();
-    await p.waitForTimeout(500);
-    await go('tab');
-    assert.equal(await p.evaluate(()=>Harmonia.sync.head()),null,'no head yet');
-    const tab=p.frameLocator('#editors iframe:not([hidden])');
+  // Writes C, Am, F and G on the chord track, strummed in different rhythms, and marks each; string 0 is high E.
+  const writeChords=async(p,tab,tf)=>{
     await tab.locator('[data-tr-sel="0"]').click();
     assert.equal(await tf().evaluate(()=>window.__HARMONIA_TAB__.state.tracks[window.__HARMONIA_TAB__.state.activeTrackIdx].id),'harmonia-chords','the chord track is there to write on');
-    // C, Am, F and G, strummed in different rhythms; string 0 is high E.
     const shapes=[{4:3,3:2,2:0,1:1,0:0},{4:0,3:2,2:2,1:1,0:0},{3:3,2:2,1:1,0:1},{5:3,4:2,3:0,2:0,1:0,0:3}];
     const beats=[[0,4],[0,2,4,6],[0],[0,6]];
     for (const [m,shape] of shapes.entries()) {
@@ -370,6 +363,17 @@ try {
       await tab.locator(`.tab-cell[data-m="${m}"][data-b="0"][data-s="0"]`).click();
       await tab.locator('#markChordBtn').click();
     }
+  };
+
+  // from-scratch progression arrives in Tonnetz MIDI-equal
+  {
+    const {p,fr,tf,go}=await fresh();
+    await fr().locator('#btnClearSec').click();
+    await p.waitForTimeout(500);
+    await go('tab');
+    assert.equal(await p.evaluate(()=>Harmonia.sync.head()),null,'no head yet');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    await writeChords(p,tab,tf);
     const stamps=await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.stamps());
     assert.deepEqual(stamps.map(s=>s.symbol),['C','Am','F','G'],'each stamp is recognized');
     assert.equal(await tab.locator('.stamp-symbol').count(),4,'each stamp shows its symbol');
@@ -387,6 +391,42 @@ try {
       const e=await p.evaluate(id=>Harmonia.patternStore.entry(id),id);
       assert.equal(e.asPlayed,true,'the drawer shows the chord as played');
       assert.equal(e.locked,true,'an as-played chord is locked');
+    }
+    await p.close();
+  }
+
+  // stamps survive an edit in another editor
+  for (const [app,edit] of [
+    ['tonnetz',async fr=>{ await fr().locator('.prog-pill').nth(1).dispatchEvent('click'); await fr().locator('#scopeChordBtn').dispatchEvent('click'); await fr().locator('[data-td-op="R"]').dispatchEvent('click'); }],
+  ]) {
+    const {p,fr,tf,go}=await fresh();
+    await fr().locator('#btnClearSec').click();
+    await p.waitForTimeout(500);
+    await go('tab');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    await writeChords(p,tab,tf);
+    const before=await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.stamps());
+    const spans=before.map(s=>[s.startTick,s.startTick+s.durationTicks]);
+    const inSpan=(rows,i)=>rows.filter(r=>r[0]>=spans[i][0] && r[0]<spans[i][1]);
+    const rowsBefore=midiRows(await download(p,tab));
+    await go(app);
+    await edit(fr);
+    await p.waitForTimeout(500);
+    await go('tab');
+    assert.equal((await p.evaluate(()=>Harmonia.sync.head())).origin,app,app+' published its edit');
+    const after=await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.stamps());
+    const rowsAfter=midiRows(await download(p,tab));
+    const ids=await p.evaluate(()=>Harmonia.sync.head().mse.chords.map(c=>c.id));
+    assert.equal(ids.length,4);
+    for (const i of [0,2,3]) {
+      const was=before[i], now=after.find(s=>s.cid===was.cid);
+      assert.ok(now,app+': chord '+i+' is still written in Tablature');
+      assert.deepEqual([now.startTick,now.durationTicks,now.midis],[was.startTick,was.durationTicks,was.midis],app+': chord '+i+' keeps its notes');
+      assert.deepEqual(inSpan(rowsAfter,i),inSpan(rowsBefore,i),app+': chord '+i+' sounds as written');
+      for(let k=0;k<40&&!await p.evaluate(id=>!!Harmonia.patternStore.entry(id),ids[i]);k++) await p.waitForTimeout(250);
+      const e=await p.evaluate(id=>Harmonia.patternStore.entry(id),ids[i]);
+      assert.equal(e.asPlayed,true,app+': the drawer still shows chord '+i+' as played');
+      assert.equal(e.locked,true,app+': chord '+i+' stays locked');
     }
     await p.close();
   }

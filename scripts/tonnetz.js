@@ -182,11 +182,13 @@
     {textContent:'.app-shell{height:100vh;min-height:0}.workspace{overflow:auto}'}));
   // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js); the native snapshot keeps them.
   const hostCids=Harmonia.chordIds.track(), hostParsed=new WeakMap();
+  // Chords whose steps own their notes go out as played, so the shared progression keeps those notes.
+  const hostAsPlayed=mse=>{ const played=new Set(editor.chords().filter(c=>c.asPlayed).map(c=>c.id)); if (played.size) mse.chords=(mse.chords||[]).map(c=>played.has(c.id)?{...c,asPlayed:true}:c); return mse; };
   const editor = {
     id:'tonnetz', version:'3.0.1',
     title:()=>state.songTitle, playing:()=>state.isPlayingProg,
     snapshot:()=>({...TonnetzFileExchange.buildNativeProject(),hostCids:hostCids.save()}),
-    performance:()=>hostCids.stamp(TonnetzFileExchange.buildMusicStudioExchange()),
+    performance:()=>hostCids.stamp(hostAsPlayed(TonnetzFileExchange.buildMusicStudioExchange())),
     parse(text) {
       const parsed=TonnetzFileExchange.parseJsonExchange(text);
       if (parsed && typeof parsed==='object') hostParsed.set(parsed,text);
