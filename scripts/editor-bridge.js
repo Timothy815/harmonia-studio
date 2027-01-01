@@ -82,10 +82,30 @@
       panic() {hostAudio.stop();return summary()},
       // Replace the progression through the editor's own importer (docs/NATIVE_SYNC.md).
       chords:()=>editor.chords(),
-      // Room the shared drawer leaves below the transport row, in this editor's viewport.
-      layout() {
-        const top=editor.transport?.()?.getBoundingClientRect().top;
-        return {reserve:Number.isFinite(top) && top>=innerHeight/2 ? Math.max(0,Math.ceil(innerHeight-top)) : 0};
+      // The shared drawer stacks on the editor's dock; a spacer before the dock makes its room, so content shrinks.
+      // reserve is the dock's height in this editor's viewport; dock is whether it is open (null without one).
+      layout({drawer}) {
+        if (!Number.isFinite(drawer) || drawer<0) throw Error('Invalid layout');
+        const dock=editor.dock?.(), height=Math.ceil(drawer);
+        let space=document.getElementById('hostDrawerSpace');
+        if (!height) space?.remove();
+        else {
+          if (!space) space=Object.assign(document.createElement('div'),{id:'hostDrawerSpace'});
+          space.style.cssText='flex:none;height:'+height+'px';
+          if (dock) {if (space.nextElementSibling!==dock) dock.before(space)}
+          else if (document.body.lastElementChild!==space) document.body.append(space);
+        }
+        // Without a dock the page scrolls, so keep scrolled-to rows above the drawer.
+        if (!dock) document.documentElement.style.scrollPaddingBottom=height ? height+'px' : '';
+        return {reserve:dock ? Math.max(0,Math.ceil(innerHeight-dock.getBoundingClientRect().top)) : 0,
+          dock:dock ? !dock.classList.contains('collapsed') : null};
+      },
+      // Open or close the dock through the editor's own toggle, which the shell's Dock button replaces.
+      dock({open}) {
+        const dock=editor.dock?.();
+        if (!dock || typeof open!=='boolean') throw Error('Invalid dock');
+        if (dock.classList.contains('collapsed')===open) editor.dockToggle().click();
+        return {dock:!dock.classList.contains('collapsed')};
       },
       setPatterns({byChord,swing,silent}) {
         const plain=v=>v && typeof v==='object' && !Array.isArray(v);
@@ -159,6 +179,10 @@
       }
     });
     const capabilities=Object.keys(operations);
+    const dockToggle=editor.dockToggle?.();
+    if (dockToggle) dockToggle.style.display='none';
+    // The dock accordions open and shut; tell the shell so the drawer follows it.
+    if (editor.dock?.() && window.ResizeObserver) new ResizeObserver(()=>send({type:'layout'})).observe(editor.dock());
     const identity={version:editor.version,capabilities,...summary()};
     let last=0;
     window.addEventListener('message',event=>{
@@ -170,7 +194,7 @@
       try {
         const payload=m.payload;
         if (!payload || typeof payload!=='object' || Array.isArray(payload) ||
-            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id',setLoop:'loop',setMeter:'lengths,meter',setClick:'click,count'}[m.op]||''))
+            Object.keys(payload).filter(k=>!(m.op==='setPatterns' && k==='silent')).sort().join()!==({preview:'text,transaction',accept:'transaction',importHarmony:'text',setPatterns:'byChord,swing',auditionChord:'id',setLoop:'loop',setMeter:'lengths,meter',setClick:'click,count',layout:'drawer',dock:'open'}[m.op]||''))
           throw Error('Invalid bridge payload');
         const value=operations[m.op](payload);
         send({type:'result',id:m.id,value});

@@ -171,6 +171,9 @@
     const ctx=hostClickCtx(), prev=hostProgMark;
     hostProgMark={at:ctx ? ctx.currentTime : 0, tick:first || !prev ? 0 : prev.tick+prev.beats*960, beats, bpm:state.bpm||84};
   }
+  // Hosted, the dock stays pinned to the bottom at every width so the shared drawer can stack on it.
+  document.head.append(Object.assign(document.createElement('style'),
+    {textContent:'.app-shell{height:100vh;min-height:0}.workspace{overflow:auto}'}));
   const editor = {
     id:'tonnetz', version:'3.0.1',
     title:()=>state.songTitle, playing:()=>state.isPlayingProg,
@@ -222,8 +225,9 @@
       updateProgressionUI();
     },
     selected:()=>(state.progression||[])[state.selectedStepIdx]?.id??null,
-    // The row the shared pattern drawer must stop above.
-    transport:()=>document.getElementById('playProgBtn')?.parentElement,
+    // The dock the shared pattern drawer stacks on, and the toggle the shell's Dock button stands in for.
+    dock:()=>document.querySelector('footer.piano-dock'),
+    dockToggle:()=>document.getElementById('dockCollapseBtn'),
     // The transport position from the audio time the current chord started at, for the shared click and counter.
     position() {
       const mark=hostProgMark, ctx=mark && hostClickCtx();

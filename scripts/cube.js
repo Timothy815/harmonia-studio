@@ -70,8 +70,9 @@
     stop:()=>{stopPlayback(); AudioEngine.silence()},
     arm:()=>AudioEngine.unmute(),
     selected:()=>(state.sections[state.activeSection]||[])[state.selectedStepIndex]?.id??null,
-    // The row the shared pattern drawer must stop above.
-    transport:()=>document.getElementById('btnPlaySec')?.parentElement,
+    // The dock the shared pattern drawer stacks on, and the toggle the shell's Dock button stands in for.
+    dock:()=>document.getElementById('bottomDock'),
+    dockToggle:()=>document.getElementById('btnToggleDock'),
     // The transport position from the audio time playback started at, for the shared click and counter.
     position() {
       const start=hostPlayStart, ctx=start && AudioEngine.ensureCtx();

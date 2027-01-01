@@ -52,6 +52,61 @@ async function transportsClear(browser) {
     console.log('open drawer leaves every transport row clickable: '+seen.join(', '));
   } finally {await page.close()}
 }
+// Content, pattern drawer, dock and bar stack from the top with no gap, whichever panels are open.
+async function bottomStack(browser) {
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(25000);
+  const docks={cube:{dock:'#bottomDock',own:'#btnToggleDock'},tonnetz:{dock:'footer.piano-dock',own:'#dockCollapseBtn'}}, seen=[];
+  const measure=sel=>page.evaluate(({dock,own})=>{
+    const frame=document.querySelector('#editors iframe:not([hidden])'), f=frame.getBoundingClientRect(), doc=frame.contentDocument;
+    const root=document.querySelector('#patterns'), body=root.querySelector('.pbody');
+    const bar=root.getBoundingClientRect().top, drawer=body.hidden ? null : body.getBoundingClientRect();
+    const d=dock && doc.querySelector(dock).getBoundingClientRect();
+    const content=dock && doc.querySelector('.workspace').getBoundingClientRect();
+    const button=root.querySelector('.pdock');
+    return {bar,frameBottom:f.bottom,drawerTop:drawer?.top,drawerBottom:drawer?.bottom,
+      dockTop:d && f.top+d.top,dockBottom:d && f.top+d.bottom,contentBottom:content && f.top+content.bottom,
+      collapsed:dock && doc.querySelector(dock).classList.contains('collapsed'),
+      button:!!button && !button.hidden && button.offsetParent!==null,expanded:button?.getAttribute('aria-expanded'),
+      own:own ? doc.querySelector(own).offsetParent!==null : false};
+  },sel);
+  try {
+    await page.goto('http://127.0.0.1:8732/?workspace');
+    await page.waitForSelector('#workspace:not(.busy) + #editors iframe:not([hidden])');
+    for(const id of ['cube','tonnetz','fifths']) {
+      await page.setViewportSize({width:1280,height:850});
+      await page.click('#'+id);
+      await page.waitForSelector('#workspace:not(.busy) #'+id+'[aria-pressed=true]',{state:'attached'});
+      await page.waitForSelector('#workspace:not(.busy) + #editors iframe:not([hidden])');
+      await page.locator('#patterns .pbody').waitFor();
+      const sel=docks[id]||{};
+      for(const width of [1280,390]) {
+        await page.setViewportSize({width,height:850});
+        for(const [drawerOpen,dockOpen] of sel.dock ? [[true,true],[true,false],[false,true],[false,false],[true,true]] : [[true,null],[false,null],[true,null]]) {
+          if((await page.locator('.ptoggle').getAttribute('aria-expanded')==='true')!==drawerOpen) await page.click('.ptoggle');
+          if(dockOpen!==null && (await page.locator('.pdock').getAttribute('aria-expanded')==='true')!==dockOpen) await page.click('.pdock');
+          let m, ok;
+          const near=(a,b)=>Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b)<=1;
+          for(let i=0;i<40;i++) {
+            await page.waitForTimeout(100);
+            m=await measure(sel);
+            ok=near(m.frameBottom,m.bar) && !m.own && (drawerOpen ? Number.isFinite(m.drawerTop) : m.drawerTop===undefined);
+            if(sel.dock) ok&&=m.button && m.expanded===String(dockOpen) && m.collapsed===!dockOpen && near(m.dockBottom,m.bar) &&
+              (drawerOpen ? near(m.drawerBottom,m.dockTop) && near(m.contentBottom,m.drawerTop) : near(m.contentBottom,m.dockTop));
+            else ok&&=!m.button && (!drawerOpen || near(m.drawerBottom,m.bar));
+            if(ok) break;
+          }
+          assert.ok(ok,'bottom stack for '+id+' at '+width+' drawer '+drawerOpen+' dock '+dockOpen+': '+JSON.stringify(m));
+        }
+        seen.push(id+'@'+width);
+      }
+    }
+    assert.deepEqual(errors,[]);
+    console.log('drawer and dock stack with no gap: '+seen.join(', '));
+  } finally {await page.close()}
+}
 // The piece's meter follows every switch, a reload and a file open; the exchange's own meter wins.
 async function meterTravels(browser) {
   const {writeFileSync}=await import('node:fs');
@@ -272,6 +327,7 @@ try {
   await warmCache(browser);
   await threeEditors(browser);
   await transportsClear(browser);
+  await bottomStack(browser);
   await reverbSlider(browser);
   await meterTravels(browser);
 } finally {await browser.close()}

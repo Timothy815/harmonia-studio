@@ -104,6 +104,7 @@
   const sendClick=async channel=>{try {await channel.call('setClick',{...metronome})} catch {}};
   const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload),
     onMeter:meter=>applyMeter(meter).catch(e=>status('Stopped · '+e.message)),
+    onDock:open=>active.call('dock',{open}).then(reserveDrawer,e=>status(e.message)),
     metronome, onMetronome:next=>{
       Object.assign(metronome,next);
       try {localStorage.setItem('harmonia.click',next.click?'1':'0');localStorage.setItem('harmonia.count',next.count?'1':'0')} catch {}
@@ -133,18 +134,19 @@
     const selected=channel.status.selected;
     if(selected && selected!==lastEditorSel) {lastEditorSel=selected;strip.select(selected)}
   }
-  // The open drawer stops above the editor's transport row (the layout op measures it in the editor's viewport).
+  // The drawer stacks on the editor's dock: the layout op makes room in the editor and reports the dock's height.
   async function reserveDrawer() {
-    const channel=active, root=$('patterns');
-    if(!synced(channel) || root.querySelector('.pbody')?.hidden) return;
-    let reserve;
-    try {({reserve}=await channel.call('layout'))} catch {return}
+    const channel=active, root=$('patterns'), body=root.querySelector('.pbody');
+    if(!synced(channel)) return;
+    let reserve, dock;
+    try {({reserve,dock}=await channel.call('layout',{drawer:body && !body.hidden ? body.offsetHeight : 0}))} catch {return}
     if(active!==channel) return;
+    strip.dock(dock);
     const frame=channel.frame, box=root.getBoundingClientRect();
-    // In the shell the row's top is the frame's top plus (editor viewport height - reserve); the drawer ends there.
+    // In the shell the dock's top is the frame's top plus (editor viewport height - reserve); the drawer ends there.
     // The body is positioned from inside the strip's top border, so measure from there.
-    const rowTop=frame.getBoundingClientRect().top+frame.clientHeight-reserve;
-    const shell=reserve ? Math.max(0,Math.ceil(box.top+root.clientTop-rowTop)) : 0;
+    const dockTop=frame.getBoundingClientRect().top+frame.clientHeight-reserve;
+    const shell=reserve ? Math.max(0,Math.ceil(box.top+root.clientTop-dockTop)) : 0;
     root.style.setProperty('--drawer-reserve',shell+'px');
     // Everything from the viewport's bottom up to the editor's top, less the reserve, stays off limits.
     root.style.setProperty('--drawer-above',Math.ceil(innerHeight-box.top+frame.getBoundingClientRect().top)+'px');
@@ -153,6 +155,8 @@
   const remeasure=()=>{clearTimeout(reserveTimer);reserveTimer=setTimeout(reserveDrawer,100)};
   window.addEventListener('resize',remeasure);
   $('patterns').addEventListener('click',event=>{if(event.target.closest('.ptoggle')) reserveDrawer()});
+  // Cards and the editor change the drawer's height; the editor's room follows.
+  if(window.ResizeObserver) new ResizeObserver(remeasure).observe($('patterns').querySelector('.pbody'));
   const icons={
     Compose:'M3 7h8M3 12h8M3 17h6M19 16V4l3 3M19 16a4 3 0 1 1-8 0 4 3 0 1 1 8 0',
     Harmony:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10M7 5l10 5',
@@ -398,12 +402,10 @@
   }
   async function open(app) {
     // A stopped editor clears the highlighted beat.
-    const channel=Harmonia.connect(app,$('editors'),c=>{if(c===active && !c.status.playing) strip.beat(0);update(c)},undefined,(c,{beat})=>{if(c===active) strip.beat(beat)});
+    const channel=Harmonia.connect(app,$('editors'),c=>{if(c===active && !c.status.playing) strip.beat(0);update(c)},undefined,(c,{beat})=>{if(c===active) strip.beat(beat)},c=>{if(c===active) remeasure()});
     try {
       await channel.ready;
       channel.frame.contentWindow.addEventListener('keydown',shortcut,true);
-      // Scrolling an editor's panel moves its transport row under or out of the drawer.
-      channel.frame.contentWindow.addEventListener('scroll',()=>{if(channel===active) remeasure()},{capture:true,passive:true});
       return channel;
     }
     catch(e) {channel.dispose();throw e}

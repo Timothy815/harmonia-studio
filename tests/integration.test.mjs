@@ -339,13 +339,24 @@ test('IT28 setPatterns rejects unknown payload keys',async()=>{
   assert.throws(()=>h.call('auditionChord',{id:1}),/Invalid/);
 });
 
-test('layout op reports the transport reserve',async()=>{
+test('layout op makes room for the drawer and reports the dock',async()=>{
   for(const app of ['cube','tonnetz','fifths']) {
     const h=await open(app);
     assert.ok(h.messages.find(m=>m.type==='ready').value.capabilities.includes('layout'),app);
-    const {reserve}=h.call('layout');
+    const {reserve,dock}=h.call('layout',{drawer:120});
     assert.ok(Number.isInteger(reserve) && reserve>=0,app+' reserve '+reserve);
-    assert.throws(()=>h.call('layout',{extra:1}),/Invalid/);
+    assert.equal(dock,app==='fifths' ? null : true,app+' dock');
+    assert.equal(h.w.document.getElementById('hostDrawerSpace').style.height,'120px',app);
+    h.call('layout',{drawer:0});
+    assert.equal(h.w.document.getElementById('hostDrawerSpace'),null,app);
+    assert.throws(()=>h.call('layout',{}),/Invalid/);
+    assert.throws(()=>h.call('layout',{drawer:-1}),/Invalid/);
+    if(app==='fifths') assert.throws(()=>h.call('dock',{open:false}),/Invalid/);
+    else {
+      assert.deepEqual(h.call('dock',{open:false}),{dock:false},app);
+      assert.deepEqual(h.call('dock',{open:false}),{dock:false},app);
+      assert.deepEqual(h.call('dock',{open:true}),{dock:true},app);
+    }
   }
 });
 test('fifths bridge answers summary, snapshot and export',async()=>{
@@ -1492,4 +1503,14 @@ test('IT-M8 fifths previews draw 3/4 measures with three beats',async()=>{
   assert.doesNotMatch(svg,/· 4\/4/);
   assert.ok(h.w.generateAsciiTab('active','sustain').length>0);
   assert.deepEqual(h.errors,[]);
+});
+
+test('tonnetz Analyze opens and names the chords on the P/L/R path',async()=>{
+  const h=await open('tonnetz'), d=h.w.document;
+  d.getElementById('analyzerBtn').click();
+  assert.ok(d.getElementById('analyzerModal').classList.contains('open'));
+  assert.match(d.getElementById('anPathStrip').textContent,/[A-G]/);
+  d.getElementById('anQualB').value='min';
+  d.getElementById('anQualB').dispatchEvent(new h.w.Event('change'));
+  assert.ok(d.querySelectorAll('#anPathStrip .path-chip').length>=2);
 });

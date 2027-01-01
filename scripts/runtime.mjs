@@ -262,6 +262,9 @@ export function runtime(app) {
       "      beatsBtn.title = hostMeter[0] === 3 ? 'Click to cycle duration (1b / 2b / 3b / 6b)' : 'Click to cycle duration (1b / 2b / 4b)';");
     replace('        step.beats = bVal === 1 ? 2 : (bVal === 2 ? 4 : 1);',
       '        step.beats = hostMeter[0] === 3 ? ({1: 2, 2: 3, 3: 6}[bVal] || 1) : (bVal === 1 ? 2 : (bVal === 2 ? 4 : 1));');
+    // The standalone analyzer names path chords with an undefined chordSymbol; chordLabel is the short name.
+    replace("(${chordSymbol(path[0].root, path[0].quality)})","(${chordLabel(path[0].root, path[0].quality)})");
+    replace('        chip.textContent = chordSymbol(step.root, step.quality);','        chip.textContent = chordLabel(step.root, step.quality);');
     // The standalone instrument handler calls an undefined function and never switches.
     replace('    stopAllActiveNotes();\n    state.instrument = e.target.value;','    stopAllAudio();\n    state.instrument = e.target.value;');
     // Tone.js percent-encodes the @ in '@master', which jsdelivr rejects; the unversioned path serves the same files.
