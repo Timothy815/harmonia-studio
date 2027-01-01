@@ -316,3 +316,17 @@ test('restore keeps a carried-forward snapshot at its older revision',async()=>{
   assert.equal(head.natives.cube.revision,3);
   assert.equal(head.natives.tab.revision,1);
 });
+
+test('adopt keeps a file\'s native snapshots, never current, for the owned editor alone',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor(mse()), cube=editor(mse());
+  const natives={tab:{revision:4,snapshot:{native:true}},cube:{revision:4,snapshot:{native:true}},bad:null,worse:{revision:4}};
+  assert.deepEqual(await sync.adopt(mse([50]),'cube',cube.call,undefined,natives),{loaded:'mse',revision:1});
+  assert.equal(cube.imports.length,1,'a non-owned editor loads only the progression');
+  assert.equal(cube.imports[0].chords[0].resolvedMidiNotes[0],50);
+  assert.deepEqual(Object.keys(sync.head().natives).sort(),['cube','tab'],'malformed entries are dropped');
+  assert.equal(sync.head().natives.tab.revision,0,'not current for the new head');
+  await sync.enter('tab',tab.call);
+  assert.equal(tab.imports.length,2);
+  assert.equal(tab.imports[0].native,true,'its own tracks first');
+  assert.equal(tab.imports[1].chords[0].resolvedMidiNotes[0],50,'then the file progression');
+});

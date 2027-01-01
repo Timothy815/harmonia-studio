@@ -304,6 +304,28 @@ try {
   assert.deepEqual(await leadStart(),[leadBefore+moved2],'the lead note slid by the chord change');
   assert.equal(await chordTracks(),1,'one chord track');
 
+  // tab tracks survive Save and Open of the shared file
+  const kept=(await project()).tracks.map(x=>x.id), leadKept=await leadStart();
+  await page.click('#fileMenu');
+  await page.evaluate(()=>{document.getElementById('harmonyFiles').open=true});
+  const dlTab=page.waitForEvent('download');
+  await page.click('#saveHarmony');
+  const sharedFile=await (await dlTab).path();
+  // A fresh workspace: no head, no snapshots.
+  await page.evaluate(()=>sessionStorage.clear());
+  await page.reload();
+  await page.locator('#patterns .pstep').first().waitFor();
+  await page.waitForTimeout(1000);
+  while(await cubeCount()<1) await frame().locator('#btnAddCurrent').click();
+  await page.click('#fileMenu');
+  await page.evaluate(()=>{document.getElementById('harmonyFiles').open=true});
+  await page.setInputFiles('#harmonyFile',sharedFile);
+  await page.waitForFunction(()=>Harmonia.sync.head()?.origin==='file');
+  await to('tab');
+  assert.deepEqual((await project()).tracks.map(x=>x.id),kept,'Tablature\'s own tracks come back from the opened file');
+  assert.deepEqual(await leadStart(),leadKept,'the lead note is where it was saved');
+  assert.equal(await chordTracks(),1,'one chord track');
+
   assert.deepEqual(errors,[]);
   console.log('tab-browser: ok');
 } finally {

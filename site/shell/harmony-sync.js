@@ -99,9 +99,12 @@
       publish(structuredClone({origin:entry.origin,mse:entry.mse,digest:entry.digest,natives}));
       return enter(app,call,after);
     }
-    // A progression from a shared file becomes the next revision.
-    async function adopt(mse,app,call,after) {
-      publish({origin:'file',mse:stamp(mse),digest:digest(mse),natives:{}});
+    // A progression from a shared file becomes the next revision. The file's native snapshots come with it at
+    // revision 0, never current, so only an editor with owned tracks restores its own before the progression.
+    async function adopt(mse,app,call,after,natives={}) {
+      const kept=Object.entries(natives && typeof natives==='object' ? natives : {})
+        .filter(([,n])=>n && typeof n==='object' && n.snapshot!=null).map(([id,n])=>[id,{revision:0,snapshot:structuredClone(n.snapshot)}]);
+      publish({origin:'file',mse:stamp(mse),digest:digest(mse),natives:Object.fromEntries(kept)});
       return enter(app,call,after);
     }
     return {digest,leave,enter,restore,adopt,head,seen:app=>seenBy[app],

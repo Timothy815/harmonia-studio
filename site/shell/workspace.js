@@ -535,7 +535,7 @@
       if(file.size>32*1024*1024) throw Error('Shared file exceeds 32 MiB');
       const data=JSON.parse(await file.text());
       if(data?.format!=='harmonia-harmony/1' || !data.head?.mse) throw Error('Not a Harmonia shared progression');
-      await sync.adopt(data.head.mse,c.app,c.call,restorer(c));
+      await sync.adopt(data.head.mse,c.app,c.call,restorer(c),data.head.natives);
     });
   };
   $('resume').onclick=$('back').onclick=()=>navigate('cube');
