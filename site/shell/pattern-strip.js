@@ -54,7 +54,7 @@
     const nameOf = e => e.asPlayed ? 'As played' : (e.pattern.name || 'Custom');
     const options = () => {
       const groups = [];
-      H.patterns.PRESETS.forEach(p => {
+      H.patterns.presetsFor([4, 4]).forEach(p => {
         let g = groups.find(x => x.name === p.group);
         if (!g) groups.push(g = {name: p.group, items: []});
         g.items.push({id: p.id, name: p.name, pattern: p.pattern});

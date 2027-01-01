@@ -13,8 +13,8 @@ const mk = (steps, o = {}) => ({v: 1, meter: [4, 4], subdiv: '8', bars: 1, steps
 const C = {startTick: 0, durationTicks: 3840, midi: [60, 64, 67]};
 
 test('presets include all 28 Circle of Fifths presets and the Harmonia classics', () => {
-  assert.equal(P.PRESETS.length, 34);
-  assert.deepEqual([...new Set(P.PRESETS.map(p => p.group))], ['Strumming & Acoustic', 'Fingerpicking & Arpeggios', 'Rock, Country & Blues', 'Jazz, Soul & R&B', 'Latin & World', 'Harmonia classics']);
+  assert.equal(P.PRESETS.length, 43);
+  assert.deepEqual([...new Set(P.PRESETS.map(p => p.group))], ['Strumming & Acoustic', 'Fingerpicking & Arpeggios', 'Rock, Country & Blues', 'Jazz, Soul & R&B', 'Latin & World', 'Harmonia classics', 'Waltz & 3/4']);
   assert.equal(cofIds.length, 28);
   for (const id of cofIds) assert.ok(P.PRESETS.some(p => p.id === id), id);
   assert.deepEqual(J(P.preset('travis').steps), ['B', '3', '2', '4', 'B', '3', '2', '4']);
@@ -143,4 +143,56 @@ test('High plays the upper notes above the bass', () => {
   assert.deepEqual(h([48, 60, 64, 67, 71]), [60, 64, 67, 71].slice(1));
   assert.deepEqual(h([60, 67]), [67]);
   assert.deepEqual(h([60]), [60]);
+});
+
+const W3 = ['w-waltz', 'w-quarter', 'w-folk', 'w-broken', 'w-jazz', 'w-accent1', 'w-rise', 'w-upback', 'w-waltzarp'];
+
+test('beats per bar come from the meter', () => {
+  assert.equal(P.beatsPerBar([4, 4]), 4);
+  assert.equal(P.beatsPerBar([3, 4]), 3);
+  assert.equal(P.beatsPerBar([6, 8]), 3);
+});
+
+test('step counts follow 3/4', () => {
+  const n = subdiv => P.stepCount(mk([], {subdiv, meter: [3, 4]}));
+  assert.deepEqual(['4', '8', '16', '3'].map(n), [3, 6, 12, 9]);
+});
+
+test('cut drops beat 4 and keeps the preset', () => {
+  const c = P.cut(mk('D - D U D U D U'.split(' '), {presetId: 'campfire'}));
+  assert.deepEqual(J(c.steps), ['D', '-', 'D', 'U', 'D', 'U']);
+  assert.deepEqual(J(c.meter), [3, 4]);
+  assert.equal(c.cut, true);
+  assert.equal(c.presetId, 'campfire');
+});
+
+test('cut keeps the first three beats of every bar', () => {
+  const steps = Array.from({length: 32}, (_, i) => String(i));
+  const c = P.cut(mk(steps, {subdiv: '16', bars: 2}));
+  assert.equal(c.steps.length, 24);
+  assert.deepEqual(J(c.steps), [...steps.slice(0, 12), ...steps.slice(16, 28)]);
+});
+
+test('extend adds a held beat 4 and makes it Custom', () => {
+  const e = P.extend(P.cut(mk('D - D U D U D U'.split(' '), {presetId: 'campfire'})));
+  assert.deepEqual(J(e.steps), ['D', '-', 'D', 'U', 'D', 'U', '-', '-']);
+  assert.deepEqual(J(e.accents.slice(6)), [1, 1]);
+  assert.deepEqual(J(e.meter), [4, 4]);
+  assert.equal(e.presetId, null);
+  assert.equal(e.name, 'Custom');
+  assert.equal('cut' in e, false);
+});
+
+test('presets are listed per meter', () => {
+  const w = P.presetsFor([3, 4]);
+  assert.deepEqual(J(w.map(p => p.id)), W3);
+  for (const p of w) assert.deepEqual(J(p.pattern.meter), [3, 4]);
+  assert.equal(P.presetsFor([4, 4]).length, 34);
+});
+
+test('a 3/4 waltz renders three quarter strikes with beat 1 accented', () => {
+  const ev = P.renderChord({startTick: 0, durationTicks: 2880, midi: [48, 60, 64, 67]}, P.preset('w-waltz'), 0);
+  assert.deepEqual([...new Set(ev.map(e => e.startTick))], [0, 960, 1920]);
+  assert.equal(ev[0].velocity, 115);
+  assert.equal(P.resize(P.preset('w-folk'), {subdiv: '16'}).steps.length, 12);
 });

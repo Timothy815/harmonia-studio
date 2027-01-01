@@ -1,4 +1,4 @@
-// Shared per-chord rhythm patterns: model, presets and renderer. 4/4 only, PPQ 960, every emitted tick is even.
+// Shared per-chord rhythm patterns: model, presets and renderer. Any meter with a quarter-note beat, PPQ 960, every emitted tick is even.
 (() => {
   const H = (globalThis.Harmonia ||= {});
   const PPQ = 960;
@@ -8,14 +8,15 @@
   const velOf = a => a === 2 ? VELOCITY.accent : a === 0 ? VELOCITY.soft : VELOCITY.normal;
 
   function stepsPerBeat(subdiv) { return subdiv === '16' ? 4 : subdiv === '3' ? 3 : subdiv === '4' ? 1 : 2; }
-  function stepCount(p) { return Math.round(p.bars * 4 * stepsPerBeat(p.subdiv)); }
+  function beatsPerBar(meter) { return meter ? meter[0] * 4 / meter[1] : 4; }
+  function stepCount(p) { return Math.round(p.bars * beatsPerBar(p.meter) * stepsPerBeat(p.subdiv)); }
   const clone = p => ({...p, meter: [...p.meter], steps: [...p.steps], accents: [...p.accents]});
 
   function resize(pattern, {subdiv, bars} = {}) {
     let p = clone(pattern);
     if (subdiv && subdiv !== p.subdiv) {
       const from = stepsPerBeat(p.subdiv), to = stepsPerBeat(subdiv);
-      const n = Math.round(p.bars * 4 * to), steps = [], accents = [];
+      const n = Math.round(p.bars * beatsPerBar(p.meter) * to), steps = [], accents = [];
       for (let j = 0; j < n; j++) {
         const pos = j * from / to;
         if (Number.isInteger(pos) && pos < p.steps.length) { steps.push(p.steps[pos]); accents.push(p.accents[pos]); }
@@ -24,13 +25,31 @@
       p = {...p, subdiv, steps, accents};
     }
     if (bars && bars !== p.bars) {
-      const n = Math.round(bars * 4 * stepsPerBeat(p.subdiv)), old = p.steps.length;
+      const n = Math.round(bars * beatsPerBar(p.meter) * stepsPerBeat(p.subdiv)), old = p.steps.length;
       const steps = [], accents = [];
       for (let j = 0; j < n; j++) { steps.push(p.steps[j % old]); accents.push(p.accents[j % old]); }
       p = {...p, bars, steps, accents};
     }
     if (p.steps.length !== pattern.steps.length || p.subdiv !== pattern.subdiv || p.bars !== pattern.bars) p.presetId = null;
     return p;
+  }
+
+  // Change the bar length in whole beats: keep the first `keep` beats of every bar, then pad with holds.
+  function rebar(pattern, meter) {
+    const spb = stepsPerBeat(pattern.subdiv), from = beatsPerBar(pattern.meter) * spb, to = beatsPerBar(meter) * spb;
+    const steps = [], accents = [];
+    for (let b = 0; b * from < pattern.steps.length; b++) for (let j = 0; j < to; j++) {
+      const i = b * from + j;
+      steps.push(j < from ? pattern.steps[i] : '-'); accents.push(j < from ? pattern.accents[i] : 1);
+    }
+    return {...clone(pattern), meter: [...meter], steps, accents};
+  }
+  // 4/4 to 3/4: beat 4 of each bar is dropped; the preset is kept and marked as cut.
+  function cut(pattern) { return {...rebar(pattern, [3, 4]), cut: true}; }
+  // 3/4 to 4/4: the last stroke rings through an added beat 4; the result is Custom.
+  function extend(pattern) {
+    const {cut: _, ...p} = rebar(pattern, [4, 4]);
+    return {...p, presetId: null, name: 'Custom'};
   }
 
   function renderChord({startTick, durationTicks, midi}, pattern, swing) {
@@ -93,15 +112,15 @@
   }
 
   const mapCof = s => /^A[1-4]$/.test(s) ? s[1] : s;
-  function fromCof({rhythm, bars, subdiv, rhythmPresetId}) {
+  function fromCof({rhythm, bars, subdiv, rhythmPresetId}, meter = [4, 4]) {
     const found = PRESETS.find(p => p.id === rhythmPresetId);
     const steps = rhythm.map(mapCof);
-    return {v: 1, meter: [4, 4], subdiv: String(subdiv), bars, steps, accents: steps.map(() => 1),
+    return {v: 1, meter: [...meter], subdiv: String(subdiv), bars, steps, accents: steps.map(() => 1),
       presetId: found ? found.id : null, name: found ? found.name : 'Custom'};
   }
 
   // Presets: the raw data comes from pattern-presets.js (inlined before this file in the editor runtime).
-  const raw = H.patternPresets || {cof: [], classics: []};
+  const raw = H.patternPresets || {cof: [], classics: [], waltz: []};
   const PRESETS = [];
   raw.cof.forEach(([id, group, name, steps]) => {
     const s = steps.split(' ');
@@ -114,10 +133,15 @@
     PRESETS.push({id: c.id, group: 'Harmonia classics', name: c.name,
       pattern: {v: 1, meter: [4, 4], subdiv: c.subdiv, bars: c.bars, steps, accents, presetId: c.id, name: c.name}});
   });
+  (raw.waltz || []).forEach(([id, name, subdiv, steps, accents]) => {
+    PRESETS.push({id, group: 'Waltz & 3/4', name, pattern: {v: 1, meter: [3, 4], subdiv, bars: 1,
+      steps: steps.split(' '), accents: accents.split(' ').map(Number), presetId: id, name}});
+  });
+  const presetsFor = meter => PRESETS.filter(p => p.pattern.meter[0] === meter[0] && p.pattern.meter[1] === meter[1]);
   function preset(id) {
     const f = PRESETS.find(p => p.id === id);
     return f ? clone(f.pattern) : null;
   }
 
-  H.patterns = {PPQ, VELOCITY, ACTIONS, stepsPerBeat, stepCount, resize, renderChord, fromCof, PRESETS, preset};
+  H.patterns = {PPQ, VELOCITY, ACTIONS, stepsPerBeat, beatsPerBar, stepCount, resize, cut, extend, renderChord, fromCof, PRESETS, presetsFor, preset};
 })();
