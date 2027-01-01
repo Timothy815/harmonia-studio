@@ -46,6 +46,24 @@ export function runtime(app) {
     // The default time reads Tone before the guard runs.
     replace('function triggerArticulation(midis, action, time = Tone.now(), applyCapo = true) {',
       'function triggerArticulation(midis, action, time = (typeof Tone !== \'undefined\' && Tone ? Tone.now() : 0), applyCapo = true) {\n    if (!hostAudio.allowed) return;');
+    // Hosted imports play each chord's resolvedMidiNotes (scripts/fifths.js marks those slots hostVoiced).
+    // CAGED re-voicing leaves them alone until the user changes that chord.
+    insert('    function syncSlotAfterPitchEdit(slot, options = {}) {\n      if (!slot) return;','      slot.hostVoiced = false;');
+    insert('          pushUndoSnapshot();\n          slot.quality = newQ;','          if (slot.hostVoiced) { slot.hostVoiced = false; slot.customSymbol = null; }');
+    insert("        const s = prog[i];\n        const safeQ = s.quality === 'custom' ? 'maj' : s.quality;",
+      '        if (s.hostVoiced) { prevAvg = getFretStats(s.frets).avg; continue; }');
+    // Transposing moves the imported voicing by the same interval instead of re-voicing it.
+    replace('        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);\n      } else {\n        const caged = getBestCagedShape(slot.rootPc, safeQ, prevAvg);',
+      `        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);
+      } else if (slot.hostVoiced && Array.isArray(slot.midis) && slot.midis.length) {
+        slot.midis = slot.midis.map(m => Math.round(m) + delta);
+        const mapped = mapMidisToFretsGlobal(slot.midis);
+        slot.frets = mapped.frets;
+        slot.unplayableNotes = mapped.unplayable;
+        slot.cagedShape = getBestCagedShape(slot.rootPc, safeQ, prevAvg);
+      } else {
+        const caged = getBestCagedShape(slot.rootPc, safeQ, prevAvg);`);
+    insert('          customVoicing: Boolean(s.customVoicing),','          hostVoiced: Boolean(s.hostVoiced),');
   } else if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");

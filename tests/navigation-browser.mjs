@@ -159,3 +159,34 @@ export async function warmCache(browser) {
     server.close();
   }
 }
+
+// navigation visits all three editors: every stop shows the same shared chord list.
+export async function threeEditors(browser) {
+  const page=await browser.newPage({viewport:{width:1500,height:950}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(25000);
+  try {
+    await page.goto(base+'/?workspace');
+    await ready(page);
+    const cube=page.frameLocator('iframe[title="Cube Dance Composer Studio"]');
+    for(let i=0;i<3;i++) await cube.locator('#btnAddCurrent').click();
+    const list=()=>page.frameLocator('#editors iframe:not([hidden])').locator('body').evaluate(()=>{
+      const mse=window.__CUBEDANCE_STUDIO__?.buildMusicStudioExchange('performance') ??
+        window.CircleOfFifthsFileExchange?.buildMusicStudioExchange({profile:'editable_progression'}) ??
+        window.TonnetzFileExchange.buildMusicStudioExchange();
+      // Each editor spells inversions its own way (E, E/B); the timing and pitches are shared exactly.
+      return mse.chords.map(c=>[c.startTick,c.durationTicks,c.resolvedMidiNotes]);
+    });
+    const expected=await list();
+    assert.ok(expected.length>=3);
+    for(const id of ['cube','fifths','tonnetz','fifths']) {
+      await page.click('#'+id);
+      await page.waitForSelector('#workspace:not(.busy) #'+id+'[aria-pressed=true]',{state:'attached'});
+      await ready(page);
+      assert.deepEqual(await list(),expected,id);
+    }
+    assert.deepEqual(errors,[]);
+    console.log('navigation visits all three editors');
+  } finally {await page.close()}
+}

@@ -1,7 +1,7 @@
 // Optional real-browser gate. Run after starting the workspace server.
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
-import {layouts,warmCache,measure} from './navigation-browser.mjs';
+import {layouts,warmCache,measure,threeEditors} from './navigation-browser.mjs';
 const {chromium}=createRequire(import.meta.url)(process.argv[2] || 'playwright');
 const browser=await chromium.launch({executablePath:process.argv[3]});
 try {
@@ -135,4 +135,5 @@ try {
   assert.deepEqual(errors,[]);
   console.log('Chromium transfer, edit, download and return passed');
   await warmCache(browser);
+  await threeEditors(browser);
 } finally {await browser.close()}

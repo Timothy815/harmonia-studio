@@ -56,7 +56,7 @@ async function workspace(query,exercise,storage) {
   try {
     for(const script of w.document.scripts) w.eval(readFileSync('site/'+script.getAttribute('src').split('?')[0],'utf8'));
     await settle();
-    await exercise({w,frames,byId,click,settle,editors,errors,playback,
+    await exercise({w,frames,circles,byId,click,settle,editors,errors,playback,
       visible:()=>hostedFrames.get(editors.querySelector('iframe:not([hidden])'))});
   } finally {
     for(const editor of [...frames,...circles]) (await editor).close();
@@ -186,7 +186,9 @@ test('workspace routes actual editor messages and retains two independent transf
 
 // Native harmony sync between Cube Dance and the linked Tonnetz (docs/NATIVE_SYNC.md).
 const exported=editor=>editor.w.__CUBEDANCE_STUDIO__?.buildMusicStudioExchange('performance') ??
+  editor.w.CircleOfFifthsFileExchange?.buildMusicStudioExchange({profile:'editable_progression'}) ??
   editor.w.TonnetzFileExchange.buildMusicStudioExchange();
+const timeline=editor=>JSON.parse(JSON.stringify(exported(editor).chords.map(c=>[c.symbol,c.startTick])));
 const chords=editor=>JSON.parse(JSON.stringify(exported(editor).chords.map(c=>c.resolvedMidiNotes)));
 test('a progression built in cube appears in tonnetz',()=>workspace('',async({w,frames,click,errors})=>{
   const cube=await frames[0];
@@ -208,6 +210,45 @@ test('an edit in tonnetz returns to cube',()=>workspace('',async({w,frames,click
   await click('cube');
   assert.deepEqual(chords(cube)[0],before.map(m=>m+12));
   assert.equal(w.Harmonia.sync.head().origin,'tonnetz');
+  assert.deepEqual(errors,[]);
+}));
+
+test('fifths is synced and follows the head',()=>workspace('',async({w,frames,circles,click,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<3;i++) cube.click('#btnAddCurrent');
+  await click('fifths');
+  const fifths=await circles[0];
+  assert.equal(circles.length,1);
+  assert.ok(timeline(cube).length>=3);
+  assert.deepEqual(timeline(fifths),timeline(cube));
+  assert.deepEqual(chords(fifths),chords(cube));
+  assert.equal(w.Harmonia.project.view.editor,'fifths');
+  assert.deepEqual(errors,[]);
+}));
+
+test('a fifths edit reaches cube and tonnetz',()=>workspace('',async({w,frames,circles,click,errors})=>{
+  const cube=await frames[0];
+  for(let i=0;i<3;i++) cube.click('#btnAddCurrent');
+  await click('fifths');
+  const fifths=await circles[0], state=fifths.w.eval('state');
+  state.activeSlotIndex=1;
+  const root=fifths.w.document.getElementById('rootSelect');
+  const rootPc=(state.sections.A[1].rootPc+2)%12;
+  root.value=String(rootPc);
+  root.dispatchEvent(new fifths.w.Event('change'));
+  const old=exported(cube).chords[1].symbol, edited=chords(fifths)[1];
+  assert.notEqual(exported(fifths).chords[1].symbol,old);
+  await click('cube');
+  assert.equal(w.Harmonia.sync.head().origin,'fifths');
+  // Editors spell the same chord their own way (Daug, D+); the root and the pitches travel exactly.
+  assert.notEqual(exported(cube).chords[1].symbol,old);
+  assert.equal(exported(cube).chords[1].rootPitchClass,rootPc);
+  assert.deepEqual(chords(cube)[1],edited);
+  await click('tonnetz');
+  const tonnetz=await frames[1];
+  assert.notEqual(exported(tonnetz).chords[1].symbol,old);
+  assert.equal(exported(tonnetz).chords[1].rootPitchClass,rootPc);
+  assert.deepEqual(chords(tonnetz)[1],edited);
   assert.deepEqual(errors,[]);
 }));
 

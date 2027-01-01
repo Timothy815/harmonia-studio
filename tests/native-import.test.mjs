@@ -114,3 +114,42 @@ test('cube arpeggio options stagger the chord notes',async()=>{
     assert.ok(starts()>chords,option.textContent);
   }
 });
+
+test('fifths imports cube voicings exactly',async()=>{
+  const cube=await open('cube');
+  load(cube,Harmonia.cube.reference());
+  for(let i=0;i<2;i++) cube.click(controls.cube);
+  const before=cube.call('export').chords.map(c=>c.resolvedMidiNotes);
+  assert.ok(before.length>=3);
+  const fifths=await open('fifths');
+  load(fifths,Harmonia.harmonySync.progression(cube.call('export')));
+  const mse=fifths.call('export');
+  assert.deepEqual(mse.chords.map(c=>c.resolvedMidiNotes),before);
+  const slots=Object.values(fifths.w.eval('state').sections).flat();
+  assert.equal(slots.length,before.length);
+  assert.ok(slots.every(s=>!s.literalPitchLocked && s.hostVoiced && s.performanceSource==='native'));
+  // A round trip back through Cube Dance keeps every voicing.
+  const back=await open('cube');
+  load(back,Harmonia.harmonySync.progression(mse));
+  assert.deepEqual(back.call('export').chords.map(c=>c.resolvedMidiNotes),before);
+});
+
+test('fifths keeps host voicings until the user changes the chord',async()=>{
+  const cube=await open('cube');
+  load(cube,Harmonia.cube.reference());
+  const before=cube.call('export').chords.map(c=>c.resolvedMidiNotes);
+  const fifths=await open('fifths'), state=()=>fifths.w.eval('state');
+  load(fifths,Harmonia.harmonySync.progression(cube.call('export')));
+  fifths.click('#voiceLeadBtn');
+  assert.deepEqual(fifths.call('export').chords.map(c=>c.resolvedMidiNotes),before);
+  // A native snapshot reload keeps the flag.
+  const copy=await open('fifths');
+  load(copy,fifths.call('snapshot'));
+  assert.ok(copy.w.eval('state').sections.A.every(s=>s.hostVoiced));
+  state().activeSlotIndex=1;
+  const root=fifths.w.document.getElementById('rootSelect');
+  root.value=String((state().sections.A[1].rootPc+2)%12);
+  root.dispatchEvent(new fifths.w.Event('change'));
+  assert.equal(state().sections.A[1].hostVoiced,false);
+  assert.ok(state().sections.A[0].hostVoiced);
+});

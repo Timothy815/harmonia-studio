@@ -13,8 +13,8 @@
   const destinations=[];
   let source, circle, linked, destination, active, pending, sending, queuedEditor, busy=false;
   const channels=()=>[source,circle,...destinations].filter(Boolean);
-  // Cube Dance and the linked Tonnetz share one progression; transferred copies stay independent.
-  const synced=c=>!!c && (c===source || c===linked);
+  // Cube Dance, the linked Tonnetz and Circle of Fifths share one progression; transferred copies stay independent.
+  const synced=c=>!!c && (c===source || c===linked || c===circle);
   $('workspace').hidden=false;
   document.body.classList.add('hosted');
   main.hidden=true;
@@ -138,7 +138,7 @@
     project.rename($('projectName').value);
     update();
   };
-  const names={cube:'Cube Dance',tonnetz:'Tonnetz',file:'file'};
+  const names={cube:'Cube Dance',tonnetz:'Tonnetz',fifths:'Circle of Fifths',file:'file'};
   function versions() {
     const history=sync.history(), picker=$('versions');
     const label=h=>'Revision '+h.revision+' · '+(names[h.origin]||h.origin)+' · '+new Date(h.at).toLocaleTimeString();
@@ -409,7 +409,7 @@
     const data=kind==='original' ? receipt.bytes :
       JSON.stringify(kind==='revision'?receipt.source.native:await channel.call(kind),null,2);
     const title=archived?'Original-'+(receipt.source?.title||'Cube Dance'):channel.status.title;
-    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':'tonnetz');
+    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':channel===circle?'fifths':'tonnetz');
   }
   function saveFile(data,title,suffix) {
     const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
@@ -426,7 +426,7 @@
         source=await open('cube');
         source.documentId=project.register('cube');
       }
-      // Circle of Fifths keeps its own document; it does not share the Cube Dance progression yet.
+      // Circle of Fifths joins the shared progression; show() imports the head on entry.
       if(id==='fifths' && !circle) {
         circle=await open('fifths');
         circle.documentId=project.register('fifths');
@@ -447,7 +447,7 @@
   // A File-menu change to the head: keep the active editor's edits as a revision first.
   function revise(change) {
     return run(async()=>{
-      if(!synced(active)) throw Error('Open Cube Dance or Tonnetz first');
+      if(!synced(active)) throw Error('Open Cube Dance, Tonnetz or Circle of Fifths first');
       await sync.leave(active.app,active.call);
       await change(active);
     });
