@@ -103,7 +103,9 @@
   // A chord fingered in Circle of Fifths plays exactly its fingered notes (site/shell/fingering.js).
   // Receiving never drops one; only a transform that changes the chord does (hostCheckFingered).
   const hostFingeredTag=()=>Harmonia.fingering.tag(document);
-  const hostSteps=()=>['A','B','C'].flatMap(k=>state.sections[k]||[]);
+  // Sections A, B and C, then any further sections, in order (as Cube Dance counts them).
+  const hostStepLists=()=>[...['A','B','C'].map(k=>state.sections[k]||[]),...(state.projectModel?.extraSections||[]).map(es=>es.steps||[])];
+  const hostSteps=()=>hostStepLists().flat();
   function hostStepPcs(step) {
     if (step.isCustom && Array.isArray(step.customNodes) && step.customNodes.length) return step.customNodes.map(n=>n?.pc??n);
     try { return chordPcs(step.root,step.quality); } catch (_) { return [step.root]; }
@@ -169,7 +171,7 @@
     chords() {
       const out=[], ppq=TonnetzFileExchange.PPQ;
       let prev=null, cursor=0;
-      for (const key of ['A','B','C']) for (const step of state.sections[key]||[]) {
+      for (const list of hostStepLists()) for (const step of list) {
         const sounding=resolveStepSoundingMidi(step,prev);
         prev=sounding;
         const notes=slashVoicing(step,sounding);
@@ -185,8 +187,7 @@
       return out;
     },
     audition(id) {
-      for (const key of ['A','B','C']) {
-        const arr=state.sections[key]||[];
+      for (const arr of hostStepLists()) {
         const step=arr.find(s=>s.id===id);
         if (!step) continue;
         const idx=arr.indexOf(step);

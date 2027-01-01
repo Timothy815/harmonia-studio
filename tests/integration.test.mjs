@@ -1211,3 +1211,30 @@ test('fifths has a Reverb slider that sets the native reverb wet and round-trips
   // A local setting: the shared export carries no trace of it.
   assert.equal(JSON.stringify(f.call('export')).includes('reverb'),false);
 });
+
+// A chord fingered in the 4th section or later must survive Tonnetz (sections past C are extraSections).
+test('tonnetz keeps a fingering in a 4th section through Circle of Fifths and back',async()=>{
+  const f=await open('fifths');
+  f.call('activate');
+  const doc=Harmonia.harmonySync.progression(f.call('export'));
+  const chords=doc.chords.slice().sort((a,b)=>a.startTick-b.startTick);
+  assert.equal(chords.length,4);
+  doc.sections=chords.map((c,i)=>({...(doc.sections[0]||{}),id:'sec'+i,name:'ABCD'[i],startTick:c.startTick,durationTicks:c.durationTicks}));
+  const last=chords[3], midis=[53,57,60,65];
+  const record={v:1,midis,frets:null,key:f.w.Harmonia.fingering.chordKey([5,9,0],5)};
+  last.extensions={...last.extensions,harmonia:{...last.extensions?.harmonia,fingered:record}};
+  last.resolvedMidiNotes=[...midis];
+  const t=await receive('tonnetz',doc);
+  const tc=t.call('chords');
+  assert.equal(tc.length,4,'tonnetz lists the 4th-section chord');
+  assert.deepEqual(tc[3].midi,midis);
+  const out=t.call('export').chords.find(c=>c.startTick===last.startTick);
+  assert.deepEqual(out.extensions?.harmonia?.fingered,record);
+  // Back to Circle of Fifths from what Tonnetz publishes.
+  const back=await receive('fifths',Harmonia.harmonySync.progression(t.call('export')));
+  const slots=Object.values(JSON.parse(JSON.stringify(back.call('snapshot'))).sections).flat();
+  const s=slots[3];
+  assert.equal(s.customVoicing,true);
+  assert.deepEqual(s.midis,midis);
+  assert.equal(back.call('export').chords.find(c=>c.startTick===last.startTick).extensions?.harmonia?.fingered?.midis.join(),midis.join());
+});
