@@ -69,6 +69,8 @@ export function runtime(app) {
       } else {
         const caged = getBestCagedShape(slot.rootPc, safeQ, prevAvg);`);
     insert('          customVoicing: Boolean(s.customVoicing),','          hostVoiced: Boolean(s.hostVoiced),');
+    // The keyboard-only marker (scripts/fifths.js hostKeyboardOnly) rides the native snapshot, or a reload would turn the fingering back into a shape.
+    insert('          hostVoiced: Boolean(s.hostVoiced),',"          ...(typeof s.hostKeyboardFrets === 'string' ? { hostKeyboardFrets: s.hostKeyboardFrets } : {}),");
     // A chord fingered on the keyboard carries no frets (scripts/fifths.js hostMarkKeyboard), so it moves by
     // semitones; a key added to or taken from a fretboard shape keeps it a shape.
     replace(`          slot.frets = syncFretsFromMidis(slot.midis, slot.frets);

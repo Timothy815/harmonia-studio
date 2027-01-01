@@ -1167,3 +1167,24 @@ test('patterns play over fingered notes',async()=>{
     assert.deepEqual(out.extensions?.harmonia?.fingered,record,app);
   }
 });
+
+test('a keyboard-only fingering survives a fifths native reload and still moves by semitones',async()=>{
+  const src=await open('fifths');
+  src.call('activate');
+  const doc=Harmonia.harmonySync.progression(src.call('export'));
+  const c=firstChord(doc);
+  const record={v:1,midis:[48,52,55,60,64],frets:null,key:src.w.Harmonia.fingering.chordKey([0,4,7],0)};
+  Object.assign(c,{symbol:'C',rootPitchClass:0,bassPitchClass:0,pitchClasses:[0,4,7],resolvedMidiNotes:[...record.midis],
+    extensions:{...c.extensions,harmonia:{...c.extensions?.harmonia,fingered:record}}});
+  const f=await receive('fifths',doc);
+  assert.equal(typeof firstSlot(f).hostKeyboardFrets,'string');
+  const copy=await open('fifths');
+  copy.call('activate');
+  copy.call('importHarmony',{text:JSON.stringify(f.call('snapshot'))});
+  assert.equal(firstSlot(copy).hostKeyboardFrets,firstSlot(f).hostKeyboardFrets,'the marker reloads');
+  assert.deepEqual(fingeredOut(copy),record,'still keyboard-only');
+  transposeCard(copy,11);
+  await settle();
+  assert.deepEqual(fingeredOut(copy).midis,record.midis.map(m=>m-1),'down 1, not up 11');
+  assert.equal(fingeredOut(copy).frets,null);
+});
