@@ -263,3 +263,56 @@ test('an older document carrying only a native capo digests as that capo',()=>{
   const native={...base,extensions:{...base.extensions,circleOfFifths:{capo:2}}};
   assert.equal(digest(native),digest(Harmonia.fingering.withCapo(base,2)));
 });
+
+test('a publish from one editor keeps the other editors\' snapshots at their older revisions',async()=>{
+  const sync=create(), cube=editor(mse([60])), tab=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tab',tab.call);
+  tab.set(tab.imports[0]);
+  await sync.leave('tab',tab.call);
+  assert.equal(sync.head().natives.tab.revision,1);
+  cube.set(mse([62]));
+  await sync.leave('cube',cube.call);
+  const head=sync.head();
+  assert.equal(head.revision,2);
+  assert.equal(head.natives.cube.revision,2);
+  assert.equal(head.natives.tab?.revision,1,'carried forward, still at its own revision');
+  assert.equal(head.natives.tab.snapshot.native,true);
+});
+
+test('an editor with owned tracks loads its older snapshot, then the new progression',async()=>{
+  const storage=store(), sync=Harmonia.harmonySync.create({storage,owned:['tab']});
+  const cube=editor(mse([60])), tab=editor(mse()), tonnetz=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tab',tab.call);
+  await sync.enter('tonnetz',tonnetz.call);
+  tab.set(tab.imports[0]);
+  await sync.leave('tab',tab.call);
+  tonnetz.set(tonnetz.imports[0]);
+  await sync.leave('tonnetz',tonnetz.call);
+  cube.set(mse([62]));
+  await sync.leave('cube',cube.call);
+  const reloaded=Harmonia.harmonySync.create({storage,owned:['tab']}), fresh=editor(mse()), other=editor(mse());
+  assert.deepEqual(await reloaded.enter('tab',fresh.call),{loaded:'mse',revision:2});
+  assert.equal(fresh.imports.length,2);
+  assert.equal(fresh.imports[0].native,true,'its own tracks first');
+  assert.equal(fresh.imports[1].chords[0].resolvedMidiNotes[0],62,'then the progression they slide with');
+  await reloaded.enter('tonnetz',other.call);
+  assert.equal(other.imports.length,1,'an editor without owned tracks ignores its older snapshot');
+  assert.equal(other.imports[0].chords[0].resolvedMidiNotes[0],62);
+});
+
+test('restore keeps a carried-forward snapshot at its older revision',async()=>{
+  const sync=create(), cube=editor(mse([60])), tab=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tab',tab.call);
+  tab.set(tab.imports[0]);
+  await sync.leave('tab',tab.call);
+  cube.set(mse([62]));
+  await sync.leave('cube',cube.call);
+  await sync.restore(2,'cube',cube.call);
+  const head=sync.head();
+  assert.equal(head.revision,3);
+  assert.equal(head.natives.cube.revision,3);
+  assert.equal(head.natives.tab.revision,1);
+});

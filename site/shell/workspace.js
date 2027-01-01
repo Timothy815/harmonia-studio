@@ -43,7 +43,7 @@
   const carryCapo=mse=>{const head=Harmonia.sync?.head();
     return mse.extensions?.harmonia?.capo===undefined && head ? Harmonia.fingering.withCapo(mse,Harmonia.fingering.capoOf(head.mse)) : mse};
   const decorate=mse=>(mse=carryCapo(mse),{...mse,extensions:{...mse.extensions,harmonia:{...mse.extensions?.harmonia,patterns:patternStore.toMse(chordsFrom(mse))}}});
-  const sync=Harmonia.sync=Harmonia.harmonySync.create({storage,decorate});
+  const sync=Harmonia.sync=Harmonia.harmonySync.create({storage,decorate,owned:['tab']});
   async function push(channel,silent) {
     const payload={byChord:patternStore.byChord(),swing:patternStore.swing};
     const signature=JSON.stringify(payload);

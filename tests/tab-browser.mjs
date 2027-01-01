@@ -282,6 +282,28 @@ try {
   assert.deepEqual(reopened.midi,saved.midi,'the MIDI export is the same');
   assert.equal(await chordTracks(),1,'one chord track after the reload');
 
+  // tab tracks survive an edit and save from another editor
+  const chordBefore=await chord2(), [leadBefore]=await leadStart(), ids=reopened.tracks.map(x=>x.id);
+  await to('cube');
+  await frame().locator('.arr-chip .chip-dur').first().click();
+  await page.waitForTimeout(500);
+  await page.click('#fileMenu');
+  await page.evaluate(()=>{document.getElementById('harmonyFiles').open=true});
+  const dlCube=page.waitForEvent('download');
+  await page.click('#saveHarmony');
+  const fromCube=JSON.parse(readFileSync(await (await dlCube).path(),'utf8'));
+  assert.equal(fromCube.head.origin,'cube','saved from Cube with its chord change');
+  assert.equal(fromCube.head.natives.tab?.snapshot?.v,1,'the file saved from Cube still carries Tablature\'s snapshot');
+  await page.reload();
+  await page.locator('#patterns .pstep').first().waitFor();
+  await page.waitForTimeout(1000);
+  await to('tab');
+  assert.deepEqual((await project()).tracks.map(x=>x.id),ids,'Tablature\'s own tracks come back');
+  const moved2=(await chord2())-chordBefore;
+  assert.notEqual(moved2,0,'chord 1 changed length in Cube');
+  assert.deepEqual(await leadStart(),[leadBefore+moved2],'the lead note slid by the chord change');
+  assert.equal(await chordTracks(),1,'one chord track');
+
   assert.deepEqual(errors,[]);
   console.log('tab-browser: ok');
 } finally {
