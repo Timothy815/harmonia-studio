@@ -2,6 +2,7 @@ import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {host} from './host.mjs';
+import {readMidi} from './smf.mjs';
 import '../site/shared/exchange/session.js';
 import '../site/adapters/cube-runtime.js';
 import '../site/adapters/tonnetz-runtime.js';
@@ -290,7 +291,7 @@ test('IT31 tonnetz audition and MIDI export render chord patterns',async()=>{
   assert.deepEqual(flat,[...want.map(w=>w[1]),bassMidi].sort((a,b)=>a-b),'pitches are renderChord(notes only) plus a separate bass');
   // MIDI export: capture the blob.
   let blob=null;
-  h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';};
+  h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';}; h.w.URL.revokeObjectURL=()=>{};
   h.w.HTMLAnchorElement.prototype.click=function(){};
   const exported=async()=>{
     h.click('#exportMidiBtn');
@@ -349,7 +350,7 @@ test('fifths bridge answers summary, snapshot and export',async()=>{
   assert.equal(exported.metadata.ticksPerQuarter,960);
   assert.ok(Array.isArray(exported.chords) && exported.chords.length>0);
   for(const c of exported.chords) assert.equal(c.startTick%2,0,'even startTick');
-  assert.deepEqual(h.call('chords'),[]);
+  assert.ok(h.call('chords').length>0);
 });
 test('fifths stores under harmonia.fifths keys',async()=>{
   const h=await open('fifths'), d=h.w.document;
@@ -371,4 +372,104 @@ test('fifths runtime CSP allows Tailwind and Tone',async()=>{
   assert.ok(script.includes('https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js'));
   assert.match(csp,/style-src https:\/\/fonts\.googleapis\.com 'unsafe-inline'/);
   assert.match(csp,/font-src https:\/\/fonts\.gstatic\.com/);
+});
+
+const byStart=(a,b)=>a[0]-b[0]||a[2]-b[2]||a[1]-b[1]||a[3]-b[3];
+test('fifths chords() matches its export',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const chords=h.call('chords'), exported=live(h).chords.slice().sort((a,b)=>a.startTick-b.startTick);
+  assert.ok(chords.length>0);
+  assert.equal(chords.length,exported.length);
+  chords.forEach((c,i)=>{
+    const e=exported[i];
+    assert.deepEqual([c.startTick,c.durationTicks],[e.startTick,e.durationTicks]);
+    assert.deepEqual(c.midi,[...new Set(e.resolvedMidiNotes)].sort((a,b)=>a-b));
+    assert.equal(c.style,'fifths');
+    assert.equal(c.asPlayed,false);
+    assert.equal(typeof c.symbol,'string');
+  });
+  assert.equal(new Set(chords.map(c=>c.id)).size,chords.length);
+  h.call('auditionChord',{id:chords[0].id});
+  assert.throws(()=>h.call('auditionChord',{id:'missing'}),/chord/i);
+});
+test('fifths MIDI equals renderChord output',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const P=h.w.Harmonia.patterns, [c1,c2]=h.call('chords');
+  h.call('setPatterns',{byChord:{[c1.id]:P.preset('campfire'),[c2.id]:P.preset('arp-up')},swing:30});
+  let blob=null;
+  h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';}; h.w.URL.revokeObjectURL=()=>{};
+  h.w.HTMLAnchorElement.prototype.click=function(){};
+  h.click('#exportMidiBtn');
+  assert.ok(blob,'MIDI exported');
+  const end=(c2.startTick+c2.durationTicks)/960;
+  const got=readMidi(new Uint8Array(await blob.arrayBuffer())).filter(n=>n[0]<end);
+  const want=[...P.renderChord(c1,P.preset('campfire'),30),...P.renderChord(c2,P.preset('arp-up'),30)]
+    .map(e=>[e.startTick/960,e.durationTicks/960,e.midi,e.velocity]).sort(byStart);
+  assert.deepEqual(got,JSON.parse(JSON.stringify(want)));
+});
+test('fifths hides its rhythm controls when hosted',async()=>{
+  const h=await open('fifths'), d=h.w.document;
+  h.call('activate');
+  const shown=el=>{for(let n=el;n&&n.nodeType===1;n=n.parentElement) if(h.w.getComputedStyle(n).display==='none') return false; return true;};
+  const others=()=>[...d.querySelectorAll('button,input,select,textarea')]
+    .filter(el=>!el.closest('#rhythmCard,#rhythmModal') && shown(el)).length;
+  const style=d.getElementById('hostRhythmStyle');
+  assert.ok(style,'hosted rhythm style');
+  style.remove();
+  const baseline=others();
+  assert.ok(shown(d.getElementById('rhythmCard')));
+  d.head.appendChild(style);
+  assert.equal(shown(d.getElementById('rhythmCard')),false,'rhythm card hidden');
+  assert.equal(shown(d.getElementById('rhythmModal')),false,'rhythm modal hidden');
+  assert.equal(others(),baseline,'every other control stays visible');
+});
+test('slot rhythms survive hosting untouched',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const snap=JSON.parse(JSON.stringify(h.call('snapshot')));
+  const slots=snap=>Object.values(snap.sections).flat();
+  const custom=['D','-','A1','A2','U','-','B','X'];
+  slots(snap)[0].rhythm=custom; slots(snap)[0].rhythmPresetId='custom';
+  h.call('importHarmony',{text:JSON.stringify(snap)});
+  const rhythms=()=>slots(JSON.parse(JSON.stringify(h.call('snapshot')))).map(s=>[s.rhythm,s.rhythmPresetId]);
+  const before=rhythms();
+  assert.deepEqual(before[0],[custom,'custom']);
+  const P=h.w.Harmonia.patterns, chords=h.call('chords');
+  h.call('setPatterns',{byChord:{[chords[0].id]:P.preset('campfire')},swing:10});
+  // Resizing a chord while hosted keeps its native rhythm as it was.
+  h.click('.dur-btn[data-idx="0"][data-bars="2"]');
+  assert.deepEqual(rhythms(),before);
+});
+test('setPatterns during fifths playback does not throw',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const P=h.w.Harmonia.patterns, chords=h.call('chords');
+  h.call('setPatterns',{byChord:{[chords[0].id]:P.preset('campfire')},swing:0});
+  h.click('#playProgBtn');
+  await new Promise(r=>setTimeout(r,150));
+  assert.equal(h.call('summary').playing,true);
+  h.call('setPatterns',{byChord:{[chords[0].id]:P.preset('arp-up'),[chords[1].id]:P.preset('campfire')},swing:40});
+  await new Promise(r=>setTimeout(r,300));
+  h.call('stop');
+  assert.deepEqual(h.errors,[]);
+});
+test('fifths MusicXML plays the drawer pattern',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const P=h.w.Harmonia.patterns, [c1]=h.call('chords');
+  let blob=null;
+  h.w.URL.createObjectURL=b=>{blob=b;return 'blob:x';}; h.w.URL.revokeObjectURL=()=>{};
+  h.w.HTMLAnchorElement.prototype.click=function(){};
+  const firstMeasure=async()=>{blob=null; h.click('#feExportMusicXmlBtn'); assert.ok(blob,'MusicXML exported');
+    const m=(await blob.text()).match(/<measure number="1"[\s\S]*?<\/measure>/)[0];
+    return m.split('<note').slice(1).filter(n=>!n.includes('<rest')).map(n=>({chord:n.includes('<chord/>'),step:n.match(/<step>(\w)/)[1]}));};
+  const native=await firstMeasure();
+  h.call('setPatterns',{byChord:{[c1.id]:P.preset('arp-up')},swing:0});
+  const hosted=await firstMeasure();
+  const want=P.renderChord({...c1,startTick:0},P.preset('arp-up'),0).filter(e=>e.startTick<3840);
+  assert.notDeepEqual(hosted,native);
+  assert.equal(hosted.filter(n=>!n.chord).length,new Set(want.map(e=>e.startTick)).size,'one onset per rendered onset');
+  assert.deepEqual(h.errors,[]);
 });

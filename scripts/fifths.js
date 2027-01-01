@@ -60,6 +60,44 @@
       ...moved(hostExtras.notes)];
     return mse;
   }
+  // The shared pattern drawer replaces the native rhythm card (the drawer sets each chord's pattern).
+  document.head.appendChild(Object.assign(document.createElement('style'),{id:'hostRhythmStyle',textContent:'#rhythmCard,#rhythmModal{display:none !important}'}));
+  const hostPlacements=()=>CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements
+    .filter(cp=>SECTION_KEYS.includes(cp.secKey) && slotMidis(cp.slot,state.capo).length);
+  const slotMidis=(slot,capo)=>[...new Set(PerformanceEventResolver.resolveSlotSoundingMidis(slot,capo))].sort((a,b)=>a-b);
+  // A chord's drawer pattern, or null when it plays natively: no pattern yet, or as played.
+  function hostedPattern(slot) {
+    if (!hostPatterns?.enabled || !slot || slot.literalPitchLocked || slot.performanceSource==='imported_exact') return null;
+    return hostPatterns.byChord[slot.id] || null;
+  }
+  // Rendered at 0 and shifted, so a chord's pattern does not depend on where the chord starts.
+  function hostedSlotNotes(slot,startTick,durationTicks,capo) {
+    const pattern=hostedPattern(slot), midi=pattern && slotMidis(slot,capo);
+    if (!midi?.length) return null;
+    return Harmonia.patterns.renderChord({startTick:0,durationTicks,midi},pattern,hostPatterns.swing)
+      .map(e=>({...e,startTick:e.startTick+startTick}));
+  }
+  // Playback plan events for a patterned chord: its notes, and a highlight at each onset.
+  function hostedPlaybackEvents(cp,relStartTick,capo) {
+    const notes=hostedSlotNotes(cp.slot,relStartTick,cp.durationTicks,capo);
+    if (!notes) return null;
+    const at={secKey:cp.secKey,slotIdx:cp.slotIdx,slot:cp.slot};
+    const events=notes.map(e=>({kind:'note',tick:e.startTick,durationTicks:e.durationTicks,midi:e.midi,velocity:e.velocity,
+      applyCapo:false,...at,chordId:cp.slot.exchangeId||null}));
+    const onsets=new Map([[relStartTick,[]]]);
+    for (const e of notes) (onsets.get(e.startTick)||onsets.set(e.startTick,[]).get(e.startTick)).push(e.midi);
+    onsets.forEach((midis,tick)=>events.push({kind:'visual',tick,...at,stepIdx:0,action:midis.length?'D':null,explicitMidis:midis.length?midis:null}));
+    return events;
+  }
+  // MusicXML reads a patterned chord as exact notes, windowed to this measure's part of the chord.
+  function hostedXmlSlot(seg) {
+    const notes=hostedSlotNotes(seg.slot,0,(seg.hostTotal16||seg.durTicks16)*240,state.capo);
+    if (!notes) return seg.slot;
+    const from=(seg.hostOffset16||0)*240, to=from+seg.durTicks16*240;
+    const importedNoteEvents=notes.filter(e=>e.startTick>=from && e.startTick<to)
+      .map(e=>({offsetTick:e.startTick-from,durationTicks:e.durationTicks,midi:e.midi,velocity:e.velocity}));
+    return importedNoteEvents.length ? {...seg.slot,performanceSource:'imported_exact',capoBakedIn:true,importedNoteEvents} : seg.slot;
+  }
   const editor = {
     id:'fifths', version:'5.1.3',
     title:()=>state.projectTitle, playing:()=>state.playMode!=='stopped',
@@ -83,9 +121,21 @@
       ({sections:hostSections,extras:hostExtras}=hostSectionsFrom(doc));
       hostVoice(doc);
     },
-    // Task 4 maps the sections to chords and auditions them.
-    chords:()=>[],
-    audition() {},
+    // Sections A..D in play order; each slot is one shared chord keyed by its slot id.
+    chords:()=>hostPlacements().map(cp=>({id:cp.slot.id,startTick:cp.startTick,durationTicks:cp.durationTicks,
+      midi:slotMidis(cp.slot,state.capo),asPlayed:Boolean(cp.slot.literalPitchLocked),style:'fifths',symbol:getSlotDisplayName(cp.slot)})),
+    audition(id) {
+      const cp=hostPlacements().find(p=>p.slot.id===id);
+      if (!cp) throw Error('Unknown chord');
+      const notes=hostedSlotNotes(cp.slot,0,cp.durationTicks,state.capo);
+      if (!notes) return void auditionSlotAudio(cp.slot);
+      ensureAudio().then(()=>{
+        if (!hostAudio.allowed || typeof Tone==='undefined') return;
+        const now=Tone.now(), secPerTick=60/Math.max(20,Number(state.bpm)||96)/960;
+        notes.forEach(e=>playSingleMidi(e.midi,now+e.startTick*secPerTick,Math.max(0.05,e.durationTicks*secPerTick),e.velocity/127,false));
+        triggerVisualPulse(cp.slot,'D',true);
+      });
+    },
     stop() {
       // Also releases held synths and the drone.
       stopPlayback();

@@ -69,6 +69,28 @@ export function runtime(app) {
     // A shared chord lasts any whole number of beats; the native bars control still offers ½, 1 and 2.
     replace('bars: [0.5, 1, 2].includes(s.bars) ? s.bars : 1,','bars: Number.isInteger(s.bars*4) && s.bars > 0 ? s.bars : 1,');
     replace('bars: [0.5, 1, 2].includes(snappedBars) ? snappedBars : 1,','bars: Number.isInteger(snappedBars*4) && snappedBars > 0 ? snappedBars : 1,');
+    // The shared pattern drawer plays patterned chords (scripts/fifths.js); the rest play natively.
+    replace('      const pushNativeSlotEvents = (cp, relStartTick) => {\n        const slot = cp.slot;',
+      '      const pushNativeSlotEvents = (cp, relStartTick) => {\n        const hosted = hostedPlaybackEvents(cp, relStartTick, capo);\n        if (hosted) { events.push(...hosted); return; }\n        const slot = cp.slot;');
+    replace('          const fretNotes = getSlotFretNotes(slot, effectiveCapo);\n          const total16',
+      `          const hostedNotes = hostedSlotNotes(slot, cp.startTick, cp.durationTicks, capo);
+          if (hostedNotes) {
+            hostedNotes.forEach(e => noteEvents.push({
+              id: allocateEventId(null), trackId: remapTrackId(slot.sourceTrackId || null), sectionId: remapSectionId(cp.secId, cp.secId),
+              chordId, startTick: e.startTick, endTick: e.startTick + e.durationTicks, durationTicks: e.durationTicks,
+              midi: e.midi, velocity: e.velocity, channel: 0, role: 'performance', origin: 'authored_chord', voiceId: 'v1',
+              string: null, fret: null, instrument
+            }));
+            return;
+          }
+          const fretNotes = getSlotFretNotes(slot, effectiveCapo);
+          const total16`);
+    replace('              startTick16: cursorInBar16,\n','              startTick16: cursorInBar16,\n              hostOffset16: totalTicks16 - remTicks16,\n              hostTotal16: totalTicks16,\n');
+    replace('seg.slot, seg.barSteps, seg.stepTicks, seg.startTick16, rhythmMode,','hostedXmlSlot(seg), seg.barSteps, seg.stepTicks, seg.startTick16, rhythmMode,');
+    // The drawer replaces the native rhythm presets: they are never written while hosted, so they round-trip unchanged.
+    insert('      const applyRhythmById = (id) => {','        if (hostPatterns.enabled) return;');
+    replace('          const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n          slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n',
+      '          if (!hostPatterns.enabled) {\n            const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n            slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n          }\n');
   } else if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
