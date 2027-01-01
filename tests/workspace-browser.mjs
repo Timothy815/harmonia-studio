@@ -52,6 +52,28 @@ async function transportsClear(browser) {
     console.log('open drawer leaves every transport row clickable: '+seen.join(', '));
   } finally {await page.close()}
 }
+// Circle of Fifths carries its own Reverb slider among its transport controls.
+async function reverbSlider(browser) {
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(25000);
+  try {
+    await page.goto('http://127.0.0.1:8732/?workspace');
+    await page.waitForSelector('#workspace:not(.busy) + #editors iframe:not([hidden])');
+    await page.click('#fifths');
+    await page.waitForSelector('#workspace:not(.busy) #fifths[aria-pressed=true]',{state:'attached'});
+    const frame=page.frameLocator('iframe[title="Circle of Fifths Studio"]:not([hidden])');
+    const slider=frame.locator('#reverbSlider');
+    await slider.waitFor({state:'visible'});
+    assert.equal(await slider.inputValue(),'16');
+    await slider.evaluate(e=>{e.value='40';e.dispatchEvent(new Event('input',{bubbles:true}))});
+    assert.equal(await frame.locator('#reverbVal').textContent(),'40%');
+    await page.waitForTimeout(300);
+    assert.deepEqual(errors,[]);
+    console.log('Circle of Fifths Reverb slider is visible and moves without errors');
+  } finally {await page.close()}
+}
 const {chromium}=createRequire(import.meta.url)(process.argv[2] || 'playwright');
 const browser=await chromium.launch({executablePath:process.argv[3]});
 try {
@@ -187,4 +209,5 @@ try {
   await warmCache(browser);
   await threeEditors(browser);
   await transportsClear(browser);
+  await reverbSlider(browser);
 } finally {await browser.close()}

@@ -1188,3 +1188,26 @@ test('a keyboard-only fingering survives a fifths native reload and still moves 
   assert.deepEqual(fingeredOut(copy).midis,record.midis.map(m=>m-1),'down 1, not up 11');
   assert.equal(fingeredOut(copy).frets,null);
 });
+
+test('fifths has a Reverb slider that sets the native reverb wet and round-trips',async()=>{
+  const f=await open('fifths'), d=f.w.document, slider=d.getElementById('reverbSlider');
+  assert.ok(slider,'slider exists');
+  assert.deepEqual([slider.min,slider.max,slider.value],['0','75','16']);
+  assert.match(slider.closest('div').textContent,/Reverb/);
+  const node={wet:{value:0.16}};
+  f.w.nodeStub=node;
+  f.w.eval('hostReverbNode=window.nodeStub');
+  slider.value='40';
+  slider.dispatchEvent(new f.w.Event('input',{bubbles:true}));
+  assert.equal(node.wet.value,0.4);
+  assert.equal(f.w.eval('state').reverb,40);
+  const snap=JSON.parse(JSON.stringify(f.call('snapshot')));
+  assert.equal(snap.reverb,40);
+  const g=await open('fifths');
+  g.call('activate');
+  g.call('importHarmony',{text:JSON.stringify(snap)});
+  assert.equal(g.w.document.getElementById('reverbSlider').value,'40');
+  assert.equal(g.w.eval('state').reverb,40);
+  // A local setting: the shared export carries no trace of it.
+  assert.equal(JSON.stringify(f.call('export')).includes('reverb'),false);
+});
