@@ -562,8 +562,10 @@
     // Tablature's own tracks never enter it. A hand-edited chord goes as played, with its edited notes.
     performance() {
       captureEdits();
-      if (!hostProgression) return {format:'MusicStudioExchange',schemaVersion:'1.0.0',metadata:{ticksPerQuarter:960},
-        sections:[],tracks:[],chords:[],noteEvents:[]};
+      // No chords yet: an empty progression in Tablature's meter, which its own tracks are written in.
+      const [num,den]=String(state.timeSig||'4/4').split('/').map(Number);
+      if (!hostProgression) return {format:'MusicStudioExchange',schemaVersion:'1.0.0',metadata:{ticksPerQuarter:960,
+        timeSignature:{numerator:num||4,denominator:den||4}},sections:[],tracks:[],chords:[],noteEvents:[]};
       const mse=deepClone(hostProgression);
       mse.chords=mse.chords.map(c=>editOf(c) ? {...c,asPlayed:true} : c);
       const byChord=new Map(mse.chords.map(c=>[c.id,c]));

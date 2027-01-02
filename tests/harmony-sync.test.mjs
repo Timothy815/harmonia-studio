@@ -344,6 +344,14 @@ test('an owned editor with no chords leaves the head alone; another editor can s
   assert.equal(sync.head().mse.chords.length,0);
 });
 
+test('an owned editor with no head publishes an empty progression once, its snapshot current',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor({...mse(),chords:[],noteEvents:[]});
+  assert.deepEqual(await sync.leave('tab',tab.call),{published:true,revision:1});
+  assert.equal(sync.head().natives.tab.revision,1);
+  assert.deepEqual(await sync.leave('tab',tab.call),{published:false,revision:1},'a revisit publishes nothing');
+  assert.equal(sync.head().natives.tab.revision,1);
+});
+
 test('an as-played chord keeps its notes through the progression',()=>{
   const doc=mse([60,62]);
   doc.chords[0]={...doc.chords[0],asPlayed:true,noteEventIds:[doc.noteEvents[0].id]};

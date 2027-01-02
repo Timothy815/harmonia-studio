@@ -57,15 +57,16 @@
     }
     async function leave(app,call) {
       const mse=decorate(progression(await call('export'))), snapshot=await call('snapshot'), value=digest(mse), current=head();
-      const empty=!mse?.chords?.length && !mse?.noteEvents?.length;
+      const blank=m=>!m?.chords?.length && !m?.noteEvents?.length, empty=blank(mse);
       // An editor's own rendering of the head it loaded is not a change.
       // An editor with owned tracks and no chords has nothing to say about the progression: its snapshot is
       // kept, never current, so its next visit loads the head over it.
-      if(current && empty && owned.includes(app)) {
+      if(current && empty && owned.includes(app) && !blank(current.mse)) {
         current.natives[app]={revision:0,snapshot}; save();
         return {published:false,revision:current.revision};
       }
-      if(current ? current.digest===value || current.loaded?.[app]===value : empty) {
+      // With no head yet, its tracks still need one: it publishes an empty progression, its snapshot current.
+      if(current ? current.digest===value || current.loaded?.[app]===value : empty && !owned.includes(app)) {
         if(current) { current.natives[app]={revision:current.revision,snapshot}; save(); seenBy[app]=current.revision; }
         return {published:false,revision:current?.revision||0};
       }

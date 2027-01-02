@@ -774,6 +774,57 @@ try {
     await p.close();
   }
 
+  // The shared file, saved from the File menu of page p.
+  const saveShared=async p=>{
+    await p.click('#fileMenu');
+    await p.evaluate(()=>{document.getElementById('harmonyFiles').open=true});
+    const dl=p.waitForEvent('download');
+    await p.click('#saveHarmony');
+    return (await dl).path();
+  };
+  const openShared=async(p,path)=>{
+    await p.click('#fileMenu');
+    await p.evaluate(()=>{document.getElementById('harmonyFiles').open=true});
+    await p.setInputFiles('#harmonyFile',path);
+    await p.waitForFunction(()=>Harmonia.sync.head()?.origin==='file');
+  };
+  const trackIds=tf=>tf().evaluate(()=>window.__HARMONIA_TAB__.state.tracks.map(x=>x.id));
+
+  // a lead written before any chord survives a reload, and a saved file brings it back
+  {
+    const {p,fr,tf,go}=await fresh();
+    await fr().locator('#btnClearSec').click();
+    await p.waitForTimeout(500);
+    await go('tab');
+    assert.equal(await p.evaluate(()=>Harmonia.sync.head()),null,'no head yet');
+    await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, tr=t.makeTrack('lead_nc','Lead','guitar','electric');
+      t.state.tracks.push(tr);
+      tr.measures[0].beats[2].notes[0]={fret:7,tech:'',ghost:false};
+    });
+    const lead=()=>tf().evaluate(()=>window.__HARMONIA_TAB__.performanceEvents().filter(e=>e.trackId==='lead_nc').map(e=>[e.startTick,e.midi]));
+    const written=await lead();
+    assert.equal(written.length,1,'one lead note');
+    await go('cube');
+    const revision=await p.evaluate(()=>Harmonia.sync.head()?.revision);
+    for (let i=0;i<2;i++) { await go('tab'); await go('cube'); }
+    assert.equal(await p.evaluate(()=>Harmonia.sync.head()?.revision),revision,'revisits publish nothing');
+    await p.reload();
+    await p.locator('#editors iframe:not([hidden])').waitFor();
+    await p.waitForTimeout(1500);
+    await go('tab');
+    assert.deepEqual(await lead(),written,'the lead survives a reload');
+    const path=await saveShared(p);
+    assert.ok(JSON.parse(readFileSync(path,'utf8')).head.natives.tab?.snapshot,'the file carries Tablature\'s snapshot');
+    const q=await fresh();
+    await openShared(q.p,path);
+    await q.go('tab');
+    assert.deepEqual(await q.tf().evaluate(()=>window.__HARMONIA_TAB__.performanceEvents().filter(e=>e.trackId==='lead_nc').map(e=>[e.startTick,e.midi])),
+      written,'the opened file brings the lead back');
+    await p.close();
+    await q.p.close();
+  }
+
   assert.deepEqual(errors,[]);
   console.log('tab-browser: ok');
 } finally {
