@@ -765,6 +765,27 @@ try {
     await p.close();
   }
 
+  // the playhead steps through every note of an arpeggio, not only each chord
+  {
+    const {p,tf,go}=await fresh();
+    await go('tab');
+    const ids=await p.evaluate(()=>Harmonia.sync.head().mse.chords.map(c=>c.id));
+    await p.evaluate(id=>{const S=Harmonia.patternStore;S.setPattern(id,Harmonia.patterns.preset('travis'));S.applyAll(id)},ids[0]);
+    await p.waitForTimeout(1500);
+    const res=await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, beats=t.trackBeats();
+      const evs=MasterTransport.buildMasterTimeline().events.filter(e=>e.trackId==='harmonia-chords');
+      const at=new Map(beats.map(b=>[b.mi+':'+b.bi,b]));
+      return {n:evs.length,
+        misplaced:evs.filter(e=>{const b=at.get(e.measureIndex+':'+e.beatIndex);return !b || e.startTick<b.startTick || e.startTick>=b.startTick+b.durationTicks}).length,
+        firstBar:new Set(evs.filter(e=>e.measureIndex===0).map(e=>e.beatIndex)).size};
+    });
+    assert.ok(res.n>0,'the chord track sounds');
+    assert.equal(res.misplaced,0,'every chord-track note lights the beat it sounds in');
+    assert.ok(res.firstBar>1,'an arpeggio lights more than one beat in a bar: '+res.firstBar);
+    await p.close();
+  }
+
   // swing offsets are marked
   {
     const {p,tf,go}=await fresh();
