@@ -18,7 +18,17 @@ try {
   await page.locator('#patterns .pstep').first().waitFor();
   const frame=()=>page.frameLocator('#editors iframe:not([hidden])');
   const tabFrame=()=>page.frames().find(f=>f.url().includes('/editors/tab.html'));
-  const to=async id=>{await page.click('#'+id);await page.waitForTimeout(1500)};
+  const show=async(page,id)=>{
+    // Editors outside the current workspace group are hidden, so switch group first.
+    const group=id==='tab'?'Compose':'Harmony';
+    if(await page.evaluate(g=>document.body.dataset.group!==g,group)) {
+      if(await page.isVisible('#workspaceMenu')) await page.click('#workspaceMenu');
+      await page.click('#group-'+group);
+      await page.waitForTimeout(1500);
+    }
+    await page.click('#'+id);
+  };
+  const to=async id=>{await show(page,id);await page.waitForTimeout(1500)};
   // The fixture: six chords built in Cube Dance.
   const cubeCount=()=>frame().locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.length);
   while(await cubeCount()<6) await frame().locator('#btnAddCurrent').click();
@@ -343,7 +353,7 @@ try {
     await p.locator('#patterns .pstep').first().waitFor();
     await p.waitForTimeout(800);
     const fr=()=>p.frameLocator('#editors iframe:not([hidden])');
-    return {p,fr,tf:()=>p.frames().find(f=>f.url().includes('/editors/tab.html')),go:async id=>{await p.click('#'+id);await p.waitForTimeout(1500)}};
+    return {p,fr,tf:()=>p.frames().find(f=>f.url().includes('/editors/tab.html')),go:async id=>{await show(p,id);await p.waitForTimeout(1500)}};
   };
   const cmp=(a,b)=>{for(let i=0;i<a.length;i++) if(a[i]!==b[i]) return a[i]<b[i]?-1:1; return 0};
   const midiRows=bytes=>readMidi(bytes).map(([s,d,m,v])=>[Math.round(s*960),Math.round(d*960),m,v]).sort(cmp);
@@ -752,6 +762,27 @@ try {
     assert.ok(slid.marks.some(m=>m.cid===cids[0] && m.text==='Past the end of its chord; kept where it was'),'markers() names the slide flag: '+JSON.stringify(slid.marks));
     await tab.locator(`[data-tr-sel="${await tf().evaluate(()=>window.__HARMONIA_TAB__.state.tracks.findIndex(x=>x.id==='lead_fx'))}"]`).click();
     assert.equal(await tab.locator('#hostMarkers').isVisible(),false,'markers show only over the chord track');
+    await p.close();
+  }
+
+  // the playhead steps through every note of an arpeggio, not only each chord
+  {
+    const {p,tf,go}=await fresh();
+    await go('tab');
+    const ids=await p.evaluate(()=>Harmonia.sync.head().mse.chords.map(c=>c.id));
+    await p.evaluate(id=>{const S=Harmonia.patternStore;S.setPattern(id,Harmonia.patterns.preset('travis'));S.applyAll(id)},ids[0]);
+    await p.waitForTimeout(1500);
+    const res=await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, beats=t.trackBeats();
+      const evs=MasterTransport.buildMasterTimeline().events.filter(e=>e.trackId==='harmonia-chords');
+      const at=new Map(beats.map(b=>[b.mi+':'+b.bi,b]));
+      return {n:evs.length,
+        misplaced:evs.filter(e=>{const b=at.get(e.measureIndex+':'+e.beatIndex);return !b || e.startTick<b.startTick || e.startTick>=b.startTick+b.durationTicks}).length,
+        firstBar:new Set(evs.filter(e=>e.measureIndex===0).map(e=>e.beatIndex)).size};
+    });
+    assert.ok(res.n>0,'the chord track sounds');
+    assert.equal(res.misplaced,0,'every chord-track note lights the beat it sounds in');
+    assert.ok(res.firstBar>1,'an arpeggio lights more than one beat in a bar: '+res.firstBar);
     await p.close();
   }
 

@@ -180,8 +180,18 @@ try {
       const chunks=[];for await(const c of await d.createReadStream()) chunks.push(c);
       return new Uint8Array(Buffer.concat(chunks));
     };
+    const show=async(page,id)=>{
+      // Editors outside the current workspace group are hidden, so switch group first.
+      const group=id==='tab'?'Compose':'Harmony';
+      if(await page.evaluate(g=>document.body.dataset.group!==g,group)) {
+        if(await page.isVisible('#workspaceMenu')) await page.click('#workspaceMenu');
+        await page.click('#group-'+group);
+        await page.waitForTimeout(1500);
+      }
+      await page.click('#'+id);
+    };
     const to=async id=>{
-      await p.click('#'+id);
+      await show(p,id);
       await p.waitForTimeout(1500);
       if(id==='fifths') await frame().locator('#fretboardSvg').waitFor({state:'attached'});
       if(id==='cube') await inFrame(()=>{

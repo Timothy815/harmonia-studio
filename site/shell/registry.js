@@ -5,7 +5,7 @@
     ['tonnetz','Harmony','Tonnetz','Tonnetz Composer Studio','3.0.1','./editors/tonnetz.html'],
     ['cube','Harmony','Cube Dance','Cube Dance Composer Studio','1.2.1','./editors/cube.html'],
     ['fifths','Harmony','Circle of Fifths','Circle of Fifths Studio','5.1.3','./editors/fifths.html'],
-    ['tab','Harmony','Tablature','Tablature Studio','3.3.0','./editors/tab.html'],
+    ['tab','Compose','Tablature','Tablature Studio','3.3.0','./editors/tab.html'],
     ['euclidean','Rhythm','Euclidean Rhythm','Euclidean Rhythm Studio','2.0.1'],
     ['forge','Sound','Signal Forge','Signal Forge Modular Studio','1.4.1'],
     ['intervals','Explore','Circle of Intervals','Circle of Intervals Studio','1.2.1']
@@ -60,7 +60,7 @@
       register,observe,select,
       get identity(){return project},get view(){return view},
       documents:()=>[...records.values()],read:id=>records.get(id),
-      resume:group=>last.get(group)?.editor || tools.find(t=>t.group===group)?.id,
+      resume:group=>last.get(group)?.editor || (tools.find(t=>t.group===group && t.runtime) || tools.find(t=>t.group===group))?.id,
       rename(title){
         const name=title.trim();
         if(name && name!==project.title) commit({title:name});

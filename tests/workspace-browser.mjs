@@ -262,8 +262,11 @@ try {
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
-  // Compose holds one planned tool, so its button is hidden and only pressed.
-  await page.waitForSelector('#notation[aria-pressed=true]',{state:'attached'});
+  // Compose opens on Tablature, the editor it can run, and lists Notation beside it.
+  await page.waitForSelector('#tab[aria-pressed=true]');
+  assert.ok(await page.isVisible('#notation'));
+  await page.click('#notation');
+  await page.waitForSelector('#notation[aria-pressed=true]');
   async function group(name) {
     await page.click('#workspaceMenu');
     await page.click('#group-'+name);
@@ -278,8 +281,8 @@ try {
   await page.waitForSelector('#notation[aria-pressed=true]',{state:'attached'});
   await group('Harmony');
   await page.waitForSelector('#cube[aria-pressed=true]');
-  // The layout pass opened Circle of Fifths once; no other editor opens.
-  assert.equal(await page.locator('iframe:not([title="Circle of Fifths Studio"])').count(),1);
+  // The layout pass opened Circle of Fifths once and Compose opened Tablature; no other editor opens.
+  assert.equal(await page.locator('iframe:not([title="Circle of Fifths Studio"]):not([title="Tablature Studio"])').count(),1);
   assert.deepEqual(await original(),notes);
   for(const width of [320,390,768,1024,1280,1500]) {
     await page.setViewportSize({width,height:850});

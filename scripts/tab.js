@@ -373,8 +373,12 @@
   function hostNoteEvents(list) {
     const rows=hostedRows(CHORD_TRACK);
     if (!rows) return list;
-    return (list||[]).filter(e=>e.trackId!==CHORD_TRACK).concat(rows.map((r,i)=>({id:'hc_'+i,trackId:CHORD_TRACK,chordId:r.cid,
-      startTick:r.startTick,durationTicks:r.durationTicks,midi:r.midi,velocity:r.velocity,channel:0,role:'harmony',origin:'pattern'})));
+    // Each note names the beat it sounds in, so the playhead steps through an arpeggio note by note.
+    const beats=trackBeats(chordTrack());
+    const beatAt=t=>{let hit=null; for (const b of beats) { if (b.startTick>t) break; hit=b; } return hit && t<hit.startTick+hit.durationTicks ? hit : null;};
+    return (list||[]).filter(e=>e.trackId!==CHORD_TRACK).concat(rows.map((r,i)=>{const b=beatAt(r.startTick);return {id:'hc_'+i,trackId:CHORD_TRACK,chordId:r.cid,
+      startTick:r.startTick,durationTicks:r.durationTicks,midi:r.midi,velocity:r.velocity,channel:0,role:'harmony',origin:'pattern',
+      ...(b ? {measureIndex:b.mi,beatIndex:b.bi} : {})};}));
   }
   // Tablature's own tracks slide with the shared chords they were written over (site/shell/tab-slide.js).
   // Slide flags name each note that no longer fits where it was written: kept, never removed.
