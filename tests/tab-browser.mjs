@@ -120,6 +120,31 @@ try {
   await finger(1,trimmed);
   await to('tab');
   assert.deepEqual((await tabChord(1)).frets,trimmed,'the trimmed shape arrives as cut');
+  // A note added on the chord track that keeps the chord's notes reshapes it in Circle of Fifths too:
+  // a C on the A string makes the augmented chord fatter
+  const edited=await tabFrame().evaluate(()=>{
+    const t=window.__HARMONIA_TAB__, id=t.editor.chords()[1].id;
+    for (const [mi,m] of t.chordTrack().measures.entries()) for (const [bi,b] of m.beats.entries())
+      if (b.notes.some(n=>n && n.chordId===id)) return {mi,bi,s:4,fret:3};
+  });
+  await tabFrame().locator(`.tab-cell[data-m="${edited.mi}"][data-b="${edited.bi}"][data-s="${edited.s}"]`).click();
+  await page.keyboard.press(String(edited.fret));
+  await page.waitForTimeout(500);
+  const reshaped=[...trimmed];
+  reshaped[5-edited.s]=edited.fret;
+  assert.deepEqual((await tabChord(1)).frets,reshaped,'the chord track shows the edit');
+  assert.deepEqual(Object.keys(await tabFrame().evaluate(()=>window.__HARMONIA_TAB__.handEdits)),[],'the edit reshaped the chord, not a hand edit');
+  await toFifths();
+  const slot1=await cof(()=>{
+    const s=CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements[1].slot;
+    return {frets:[...s.frets],midis:[...s.midis].sort((a,b)=>a-b),custom:s.customVoicing,locked:Boolean(s.literalPitchLocked)};
+  });
+  const strings6=[40,45,50,55,59,64];
+  assert.deepEqual(slot1.frets,reshaped,'Circle of Fifths shows the shape written in Tablature');
+  assert.deepEqual(slot1.midis,reshaped.flatMap((f,s)=>f===null?[]:[strings6[s]+f]).sort((a,b)=>a-b),'and plays its notes');
+  assert.deepEqual([slot1.custom,slot1.locked],[true,false],'as an editable custom voicing, not locked as played');
+  await to('tab');
+  assert.deepEqual((await tabChord(1)).frets,reshaped,'and Tablature keeps it');
 
   // CoF fingering arrives fret-for-fret under capo 2
   await toFifths();
