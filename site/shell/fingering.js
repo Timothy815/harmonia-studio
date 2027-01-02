@@ -77,6 +77,23 @@
     }
     return out;
   }
+  // Where an unfingered chord sits on the neck: capo-free frets, low E to high E. It is only a hint; an editor
+  // shows it while it still plays the chord's notes, and otherwise fingers the chord itself.
+  function shape(mse, list) {
+    const at = new Map((list || []).map(({startTick, frets}) => [startTick, frets]));
+    for (const chord of mse?.chords || []) {
+      const frets = at.get(chord.startTick);
+      if (!Array.isArray(frets) || frets.length !== 6 || chord.extensions?.harmonia?.fingered) continue;
+      chord.extensions = {...chord.extensions, harmonia: {...chord.extensions?.harmonia, shape: {frets: [...frets]}}};
+    }
+    return mse;
+  }
+  // The chord's hinted frets when they play exactly these notes, else null.
+  function shapeFor(chord, midis, strings = GUITAR.strings) {
+    const frets = chord?.extensions?.harmonia?.shape?.frets;
+    if (!Array.isArray(frets) || frets.length !== strings.length) return null;
+    return unique(fretMidis(frets, strings)).join() === unique(midis).join() ? [...frets] : null;
+  }
   // The small plain-text label each editor shows beside a fingered chord in its progression list.
   function tag(doc = globalThis.document) {
     if (!doc.getElementById('host-fingered-style')) doc.head.appendChild(Object.assign(doc.createElement('style'), {id: 'host-fingered-style',
@@ -90,5 +107,5 @@
   const capoOf = mse => clampCapo([mse?.extensions?.harmonia?.capo, mse?.extensions?.circleOfFifths?.capo,
     mse?.tracks?.[0]?.capo, mse?.metadata?.capo].find(n => typeof n === 'number'));
   const withCapo = (mse, capo) => ({...mse, extensions: {...mse?.extensions, harmonia: {...mse?.extensions?.harmonia, capo: clampCapo(capo)}}});
-  H.fingering = {chordKey, sameChord, record, mapFrets, transpose, attach, collect, tag, capoOf, withCapo};
+  H.fingering = {chordKey, sameChord, record, mapFrets, transpose, attach, collect, shape, shapeFor, tag, capoOf, withCapo};
 })();

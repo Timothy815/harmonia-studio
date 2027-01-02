@@ -136,8 +136,8 @@
     });
   }
   // Each chord's shape on the chord track, frets low E to high E above the capo. A fingered chord keeps
-  // its record's frets, moved under the capo; one the capo passes, or an unfingered one, takes the
-  // lowest playable shape of its sounding notes. The record and the sound are never changed here.
+  // its record's frets, moved under the capo, and an unfingered one its shape hint; one the capo passes, or
+  // one with neither, takes the lowest playable shape of its sounding notes. The record and the sound are never changed here.
   function shapes(track) {
     const capo=track.type==='bass'?0:Number(state.capo||0);
     const low=[...getTrackTuning(track).midi].reverse(), lifted=low.map(m=>m+capo);
@@ -150,6 +150,10 @@
         frets=rec.frets.map(f=>f===null||f===undefined?null:f-capo);
         if (frets.some(f=>f!==null && f<0)) { frets=null; hostFlags.push(i+1); }
       }
+      // An unfingered chord keeps the place on the neck its editor showed, while it plays the same notes.
+      const hint=!rec && standard ? Harmonia.fingering.shapeFor(chord,sounding(chord)) : null;
+      if (hint) frets=hint.map(f=>f===null?null:f-capo);
+      if (hint && frets.some(f=>f!==null && f<0)) frets=null;
       frets||=Harmonia.fingering.mapFrets(sounding(chord),{strings:lifted,maxFret:15});
       if (frets) out.set(chord.id,frets);
     });

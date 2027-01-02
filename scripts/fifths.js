@@ -454,6 +454,9 @@
       const frets=!hostKeyboardOnly(slot) && Array.isArray(slot.frets) && slot.frets.some(f=>f!==null) ? slot.frets.map(f=>f===null || f===undefined ? null : f+shift) : null;
       return {startTick,fingered:{v:1,midis,frets,key:Harmonia.fingering.chordKey(pcs,midis[0])}};
     }),
+    // The rest keep their place on the neck as a hint, capo-free like a record's frets.
+    shapes:()=>hostPlacements().filter(({slot})=>!hostKeyboardOnly(slot) && Array.isArray(slot.frets) && slot.frets.some(f=>f!==null))
+      .map(({slot,startTick})=>({startTick,frets:slot.frets.map(f=>f===null || f===undefined ? null : f+soundingShift(slot))})),
     // Every path (fretboard, tab, MIDI, playback and chords) must sound the record's midis exactly.
     // Under the current capo the absolute frets become written frets, as a player would finger them.
     // A string fretted below the capo cannot be written that way, so the chord keeps its absolute frets

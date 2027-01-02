@@ -70,8 +70,11 @@
     window.addEventListener('pagehide',()=>clearInterval(heartbeat),{once:true});
     const operations={
       summary, snapshot:editor.snapshot,
-      // Fingered chords travel on the shared chord (site/shell/fingering.js).
-      export:()=>editor.fingerings ? Harmonia.fingering.attach(editor.performance(),editor.fingerings()) : editor.performance(),
+      // Fingered chords, and where unfingered ones sit on the neck, travel on the shared chord (site/shell/fingering.js).
+      export() {
+        const mse=editor.fingerings ? Harmonia.fingering.attach(editor.performance(),editor.fingerings()) : editor.performance();
+        return editor.shapes ? Harmonia.fingering.shape(mse,editor.shapes()) : mse;
+      },
       activate() {
         hostAudio.active=true;
         window.dispatchEvent(new Event('resize'));

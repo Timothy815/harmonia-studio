@@ -95,6 +95,32 @@ try {
   },i);
   const MARK='Capo above this shape; fingering changed to keep the sound';
 
+  // A plain CAGED shape arrives as the fretboard shows it, not re-fingered from its notes
+  await toFifths();
+  const caged=await cof(()=>{
+    const slot=CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements[1].slot;
+    const k=['C','A','G','E','D'].find(k=>{
+      const f=computeCagedFrets(slot.rootPc,slot.quality,k);
+      return JSON.stringify(f)!==JSON.stringify(Harmonia.fingering.mapFrets(fretsToMidis(f)));
+    });
+    Object.assign(slot,{cagedShape:k,customVoicing:false,frets:computeCagedFrets(slot.rootPc,slot.quality,k)});
+    slot.midis=fretsToMidis(slot.frets);
+    syncSlotAfterPitchEdit(slot,{voicingMode:'caged'});
+    renderAll();
+    return {k,frets:[...slot.frets],midis:[...slot.midis].sort((a,b)=>a-b)};
+  });
+  assert.ok(caged.k,'a CAGED shape that differs from the lowest shape');
+  await to('tab');
+  const cagedTab=await tabChord(1);
+  assert.deepEqual(cagedTab.frets,caged.frets,'chord 2 shows the '+caged.k+' shape');
+  assert.deepEqual(cagedTab.midis,caged.midis,'and sounds its notes');
+  // The same shape with its two bass strings cut keeps the upper strings where they were
+  await toFifths();
+  const trimmed=[null,null,...caged.frets.slice(2)];
+  await finger(1,trimmed);
+  await to('tab');
+  assert.deepEqual((await tabChord(1)).frets,trimmed,'the trimmed shape arrives as cut');
+
   // CoF fingering arrives fret-for-fret under capo 2
   await toFifths();
   await frame().locator('#capoSelect').selectOption('2');
