@@ -2,10 +2,10 @@
   // Only entries with a runtime can create a bridge.
   const tools = [
     ['notation','Compose','Notation','Notation Composer Studio','2.0.0'],
-    ['tab','Compose','Tablature','Tablature Studio','3.3.0'],
     ['tonnetz','Harmony','Tonnetz','Tonnetz Composer Studio','3.0.1','./editors/tonnetz.html'],
     ['cube','Harmony','Cube Dance','Cube Dance Composer Studio','1.2.1','./editors/cube.html'],
     ['fifths','Harmony','Circle of Fifths','Circle of Fifths Studio','5.1.3','./editors/fifths.html'],
+    ['tab','Harmony','Tablature','Tablature Studio','3.3.0','./editors/tab.html'],
     ['euclidean','Rhythm','Euclidean Rhythm','Euclidean Rhythm Studio','2.0.1'],
     ['forge','Sound','Signal Forge','Signal Forge Modular Studio','1.4.1'],
     ['intervals','Explore','Circle of Intervals','Circle of Intervals Studio','1.2.1']

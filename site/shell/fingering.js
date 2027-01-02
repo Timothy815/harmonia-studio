@@ -68,11 +68,12 @@
     }
     return mse;
   }
+  // An as-played chord's record describes the notes it carries; editors play those notes, never re-finger them.
   function collect(mse) {
     const out = new Map();
     for (const chord of mse?.chords || []) {
       const fingered = chord?.extensions?.harmonia?.fingered;
-      if (valid(fingered)) out.set(chord.startTick, record(fingered));
+      if (valid(fingered) && !chord.asPlayed) out.set(chord.startTick, record(fingered));
     }
     return out;
   }
@@ -83,5 +84,11 @@
     return Object.assign(doc.createElement('span'), {className: 'host-fingered', textContent: 'Fingered',
       title: 'Fingered in Circle of Fifths: plays exactly its fingered notes'});
   }
-  H.fingering = {chordKey, sameChord, mapFrets, transpose, attach, collect, tag};
+  // The shared capo travels on the progression; 0 when no editor has set one.
+  const clampCapo = n => Math.min(7, Math.max(0, Math.round(Number(n) || 0)));
+  // An older document without the shared capo falls back as Circle of Fifths imports it.
+  const capoOf = mse => clampCapo([mse?.extensions?.harmonia?.capo, mse?.extensions?.circleOfFifths?.capo,
+    mse?.tracks?.[0]?.capo, mse?.metadata?.capo].find(n => typeof n === 'number'));
+  const withCapo = (mse, capo) => ({...mse, extensions: {...mse?.extensions, harmonia: {...mse?.extensions?.harmonia, capo: clampCapo(capo)}}});
+  H.fingering = {chordKey, sameChord, record, mapFrets, transpose, attach, collect, tag, capoOf, withCapo};
 })();

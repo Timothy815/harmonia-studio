@@ -2,6 +2,7 @@ import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {host} from './host.mjs';
+import {runtime} from '../scripts/runtime.mjs';
 import {readMidi} from './smf.mjs';
 import '../site/shared/exchange/session.js';
 import '../site/adapters/cube-runtime.js';
@@ -700,7 +701,9 @@ test('a fingering sounds the same notes on every path at any capo',async()=>{
   every(h,record.midis);
   const sendTo=async(n,doc=exported)=>{
     const shared=JSON.parse(JSON.stringify(Harmonia.harmonySync.progression(doc)));
+    // The capo is shared: the progression carries the receiver's capo (extensions.harmonia.capo).
     shared.extensions.circleOfFifths.capo=n;
+    shared.extensions.harmonia={...shared.extensions.harmonia,capo:n};
     const x=await open('fifths');
     x.call('activate');
     x.call('importHarmony',{text:JSON.stringify(shared)});
@@ -1513,4 +1516,38 @@ test('tonnetz Analyze opens and names the chords on the P/L/R path',async()=>{
   d.getElementById('anQualB').value='min';
   d.getElementById('anQualB').dispatchEvent(new h.w.Event('change'));
   assert.ok(d.querySelectorAll('#anPathStrip .path-chip').length>=2);
+});
+
+test('tab runtime is hosted and isolated',async()=>{
+  const html=runtime('tab');
+  assert.ok(html.includes('harmonia.tab.projects'));
+  assert.ok(!html.includes("'tablature_studio_v3'"));
+  assert.ok(!html.includes("'TablatureStudioDB'"));
+  assert.ok(html.split('if (!hostAudio.allowed) return;').length-1>=2);
+  assert.match(html,/<meta http-equiv="Content-Security-Policy"[^>]*worker-src blob:/);
+  const h=await open('tab');
+  const ready=h.messages.find(m=>m.type==='ready');
+  assert.equal(ready.app,'tab');
+  assert.equal(ready.value.version,'3.3.0');
+  assert.equal(h.call('summary').playing,false);
+  assert.equal(typeof h.call('snapshot').native.schemaVersion,'string');
+  assert.equal(Object.keys(h.w.localStorage).filter(k=>k.startsWith('tablature_')).length,0);
+});
+
+test('a hosted load that only changes the capo redraws Circle of Fifths at that capo',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const shared=JSON.parse(JSON.stringify(Harmonia.harmonySync.progression(h.call('export'))));
+  assert.ok(shared.chords.length);
+  // As played chords keep their recorded notes, so hostVoice changes no slot; the native capo stays 0.
+  shared.chords=shared.chords.map(c=>({...c,asPlayed:true}));
+  shared.extensions.circleOfFifths.capo=0;
+  shared.extensions.harmonia={...shared.extensions.harmonia,capo:2};
+  const x=await open('fifths');
+  x.call('activate');
+  x.call('importHarmony',{text:JSON.stringify(shared)});
+  assert.equal(x.w.eval('state').capo,2);
+  const badge=x.w.document.getElementById('capoReadoutBadge');
+  assert.ok(!badge.classList.contains('hidden'));
+  assert.match(badge.textContent,/Sounding/);
 });

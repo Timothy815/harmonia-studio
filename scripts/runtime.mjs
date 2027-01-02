@@ -4,8 +4,8 @@ import {pathToFileURL} from 'node:url';
 
 const read = name => readFileSync(new URL('../'+name,import.meta.url),'utf8');
 export function runtime(app) {
-  if (!['cube','tonnetz','fifths'].includes(app)) throw Error('Unknown editor');
-  const baseline={fifths:'circle_of_fifths'}[app] || app;
+  if (!['cube','tonnetz','fifths','tab'].includes(app)) throw Error('Unknown editor');
+  const baseline={fifths:'circle_of_fifths',tab:'tablature_studio_v3_3_0'}[app] || app;
   const [digest,path] = read('SHA256SUMS').split('\n').find(line=>line.includes('standalone/'+baseline)).split('  ');
   let html=read(path);
   if(createHash('sha256').update(html).digest('hex')!==digest) throw Error('Unrecognized baseline '+path);
@@ -166,6 +166,38 @@ export function runtime(app) {
       '          const events = hostPreviewEvents(m, buildMeasureEvents(m, rhythmMode));\n          const cname = getSlotDisplayName(m.slot);');
     replace('          const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n          slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n',
       '          if (!hostPatterns.enabled) {\n            const preset = getAllRhythms().find(r => r.id === slot.rhythmPresetId) || RHYTHM_PRESETS[0];\n            slot.rhythm = expandRhythmSteps(preset.steps, slot.bars, slot.subdiv);\n          }\n');
+  } else if (app==='tab') {
+    // Tablature Studio is a plain Web Audio page with no external scripts, so the CSP needs no extra sources.
+    csp='';
+    for(const [from,to] of [["'tablature_studio_v3_recovery'","'harmonia.tab.recovery'"],["'tablature_studio_v3'","'harmonia.tab.projects'"]]) {
+      if (html.split(from).length!==2) throw Error('Expected one storage key: '+from);
+      html=html.replaceAll(from,to);
+    }
+    // A drum groove whose generatedRegion ends where the shared song ends (hostEnd, set by scripts/tab.js)
+    // counts only the bars it plays: its arrangement past that end stays written but does not lengthen the song.
+    replace('            const arrLenH = this.getPercussionArrangementMeasures(tr);','            const arrLenH = tr.generatedRegion?.hostEnd ? 0 : this.getPercussionArrangementMeasures(tr);');
+    replace('        const arrLen = this.getPercussionArrangementMeasures(tr);','        const arrLen = tr.generatedRegion?.hostEnd ? 0 : this.getPercussionArrangementMeasures(tr);');
+    if (html.split("'TablatureStudioDB'").length!==3) throw Error('Expected two IndexedDB names');
+    html=html.replaceAll("'TablatureStudioDB'","'harmonia.tab.db'");
+    for(const anchor of ['    ensureContext() {','  function startPlayback(fromStart = false) {']) guard(anchor);
+    // The linked chord track sounds the shared pattern rows (scripts/tab.js chordPart), not its tab beats.
+    // initRun builds its timeline here first; the MIDI export resolves its events below.
+    replace('      const events = (perf.noteEvents || []).map((ev, idx) => {','      const events = hostNoteEvents(perf.noteEvents || []).map((ev, idx) => {');
+    insert("      const perf = TimelineResolver.resolveProjectPerformanceEvents({ scope: 'entire' });\n      const activeTrack = (state.tracks || [])[state.activeTrackIdx] || getActiveTrack();",
+      '      perf.noteEvents = hostNoteEvents(perf.noteEvents);');
+    // The pattern rows already carry the drawer's swing; Tablature adds no swing or humanize to them.
+    replace('        const allowHumanize = opts.deterministic ? false : !!state.humanize;','        const allowHumanize = hostExact(ev) || opts.deterministic ? false : !!state.humanize;');
+    replace("        const allowSwing = opts.deterministic ? false : (safeFiniteNum(state.swing, 0, 0, 100) > 0 || state.drumGroove === 'blues');",
+      "        const allowSwing = hostExact(ev) || opts.deterministic ? false : (safeFiniteNum(state.swing, 0, 0, 100) > 0 || state.drumGroove === 'blues');");
+    // Hosted, the page opens empty (no demo riff) and never autoloads the standalone's own saves: the
+    // workspace snapshot is the only source. Boot then has no await, so it is done before the bridge is ready.
+    replace("    storageAvailable = probeLocalStorage();\n    let loaded = false;\n",
+      "    storageAvailable = probeLocalStorage();\n    let loaded = false;\n    const hostedBoot = parent !== window && location.origin !== 'null' && !!location.hash.slice(1);\n");
+    replace("    // 1. Try primary localStorage\n    if (storageAvailable) {","    // 1. Try primary localStorage\n    if (storageAvailable && !hostedBoot) {");
+    replace("    // 3. Fallback to window.name (survives iframe refreshes in Google Sites)\n    if (!loaded) {","    // 3. Fallback to window.name (survives iframe refreshes in Google Sites)\n    if (!loaded && !hostedBoot) {");
+    replace("    // 4. Fallback to IndexedDB (async)\n    if (!loaded) {","    // 4. Fallback to IndexedDB (async)\n    if (!loaded && !hostedBoot) {");
+    replace("      const ms = parseMarkup(PRESETS.smoke.markup, 6);\n      state.tracks = [makeTrack('t1', 'Lead Guitar', 'guitar', 'electric', ms)];",
+      "      state.tracks = [makeTrack('t1', 'Lead Guitar', 'guitar', 'electric')];");
   } else if (app==='cube') {
     replace("'cube_dance_studio_v1_2'","'harmonia.cube.v1_2'");
     replace("'cube_dance_studio_v1'","'harmonia.cube.v1'");
@@ -241,9 +273,13 @@ export function runtime(app) {
     replace('      nextArr[idx] = res.nextStep;\n    }',"      nextArr[idx] = res.nextStep;\n    }\n    hostTransposeSteps(arr, nextArr, indices, delta);");
     replace('    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);',"    hostNoteTranspose();\n    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);");
     replace('    const pv = state.pendingPreview;\n    pushUndo();','    const pv = state.pendingPreview;\n    hostNoteTranspose();\n    pushUndo();');
-    // A fingered chord lives on its step, so native saves and undo snapshots keep it.
+    // Only a chord imported as played keeps its written notes; others still take Cube's voicing.
+    replace('            preserveImportedEvents: !isAnalysis && Boolean(relNotes && relNotes.length),',
+      '            preserveImportedEvents: !isAnalysis && ch.asPlayed === true && Boolean(relNotes && relNotes.length),');
+    // A fingered chord, and a chord imported as played with its written notes, live on the step,
+    // so native saves and undo snapshots keep them and export and playback render those notes.
     replace('      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null\n    };',
-      '      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null,\n      ...(opts.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(opts.hostFingered)) } : {})\n    };');
+      '      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null,\n      ...(opts.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(opts.hostFingered)) } : {}),\n      ...(opts.preserveImportedEvents && opts.importedNoteEvents?.length ? { importedNoteEvents: JSON.parse(JSON.stringify(opts.importedNoteEvents)), preserveImportedEvents: true } : {})\n    };');
     // Voicing controls cannot reshape a fingered chord.
     insert("  function returnSelectedStepToAutoVoicing() {\n    const step = getSelectedStep();\n    if (!step) { showToast('Select an arrangement chord first'); return false; }",
       "    if (step.hostFingered) { showToast('A fingered chord keeps its fingered notes'); return false; }");
@@ -392,7 +428,7 @@ export function runtime(app) {
   }
   // Route native editor voices before inserting the bridge. The bridge's own
   // master bus must connect directly to the destination.
-  const hooks=['site/shell/pattern-presets.js','site/shell/patterns.js','site/shell/meter.js','site/shell/fingering.js','site/shell/click.js','scripts/'+app+'.js','scripts/editor-bridge.js'];
+  const hooks=['site/shell/pattern-presets.js','site/shell/patterns.js','site/shell/meter.js','site/shell/fingering.js','site/shell/chord-ids.js','site/shell/click.js','site/shell/tab-slide.js','scripts/'+app+'.js','scripts/editor-bridge.js'];
   replace(end,hooks.map(read).join('\n')+'\n'+end);
   const script=html.split('<script>')[1].split('</script>')[0];
   const hash=createHash('sha256').update(script.replaceAll('\r\n','\n')).digest('base64');
@@ -405,5 +441,5 @@ export function runtime(app) {
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const folder=new URL('../site/editors/',import.meta.url);
   mkdirSync(folder,{recursive:true});
-  for(const app of ['cube','tonnetz','fifths']) writeFileSync(new URL(app+'.html',folder),runtime(app));
+  for(const app of ['cube','tonnetz','fifths','tab']) writeFileSync(new URL(app+'.html',folder),runtime(app));
 }

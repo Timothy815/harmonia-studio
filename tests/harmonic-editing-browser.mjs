@@ -59,6 +59,44 @@ try {
   await page.waitForTimeout(1500);
   assert.deepEqual(await head(),{revision:2,origin:'tonnetz',chords});
   assert.deepEqual(await cubeChord(),shifted,'refresh restores the shared progression');
+  // cid survives trio round trip: Cube to Tonnetz to Circle of Fifths and back, each editing, and a native reload.
+  const cids=()=>page.evaluate(()=>Harmonia.sync.head().mse.chords.map(c=>c.extensions?.harmonia?.cid??null));
+  const ids=await cids();
+  assert.equal(new Set(ids.filter(Boolean)).size,chords,'every shared chord has its own cid: '+ids);
+  await go('tonnetz');
+  await frame().locator('[data-td-shift="-12"]').dispatchEvent('click');
+  await go('fifths');
+  assert.equal((await head()).origin,'tonnetz');
+  assert.deepEqual(await cids(),ids,'Tonnetz keeps every cid');
+  const fifths=page.frameLocator('iframe[title="Circle of Fifths Studio"]:not([hidden])');
+  await page.waitForFunction(()=>Harmonia.sync.seen('fifths')===Harmonia.sync.head().revision);
+  await fifths.locator('body').evaluate(()=>{
+    Object.assign(state,{activeSection:'A',activeSlotIndex:0});
+    const root=document.getElementById('rootSelect');
+    root.value=String((state.sections.A[0].rootPc+2)%12);
+    root.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  await go('cube');
+  assert.equal((await head()).origin,'fifths');
+  assert.deepEqual(await cids(),ids,'Circle of Fifths keeps every cid, the edited chord too');
+  await frame().locator('#btnAddCurrent').click();
+  await go('tonnetz');
+  const added=await cids();
+  assert.equal((await head()).origin,'cube');
+  assert.deepEqual(added.slice(0,chords),ids,'Cube keeps every cid');
+  assert.ok(added[chords] && !ids.includes(added[chords]),'an added chord gets a new cid');
+  await go('cube');
+  await frame().locator('#btnAddCurrent').click();
+  await go('tonnetz');
+  assert.deepEqual((await cids()).slice(0,chords+1),added,'Cube keeps every cid');
+  await page.reload();
+  await page.waitForTimeout(1500);
+  await go('cube');
+  await go('tonnetz');
+  await go('cube');
+  await frame().locator('#btnAddCurrent').click();
+  await go('tonnetz');
+  assert.deepEqual((await cids()).slice(0,chords+1),added,'Cube keeps every cid after a native reload');
   assert.deepEqual(errors,[]);
   console.log('harmonic-editing-browser: ok');
 } finally {

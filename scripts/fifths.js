@@ -68,7 +68,8 @@
   }
   // The shared pattern drawer replaces the native rhythm card (the drawer sets each chord's pattern).
   document.head.appendChild(Object.assign(document.createElement('style'),{id:'hostRhythmStyle',textContent:'#rhythmCard,#rhythmModal{display:none !important}'}));
-  // The capo the playback plan and the exact resolver use.
+  // The capo the playback plan and the exact resolver use. It is the shared capo: a progression that
+  // carries one sets it on load (extensions.harmonia.capo), and the export carries it back.
   const hostCapo=()=>Math.min(7,Math.max(0,state.capo||0));
   const hostPlacements=()=>CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements
     .filter(cp=>SECTION_KEYS.includes(cp.secKey) && slotMidis(cp.slot,hostCapo()).length);
@@ -365,6 +366,8 @@
     staff(1,1);
     if (includeTab) { out.push(`      <backup><duration>${measureTicks}</duration></backup>`); staff(2,5); }
   }
+  // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js); the native snapshot keeps them.
+  const hostCids=Harmonia.chordIds.track();
   const editor = {
     id:'fifths', version:'5.1.3',
     // The piece's meter from the pattern drawer. Chord lengths stay in bars, so they need no conversion.
@@ -391,7 +394,7 @@
     // The held shared sections travel with the native snapshot so a native reload keeps them.
     snapshot() {
       const project=CircleOfFifthsFileExchange.serializeNativeProject();
-      return hostSections ? {...project,hostShared:{sections:hostSections,extras:hostExtras}} : project;
+      return {...project,...(hostSections?{hostShared:{sections:hostSections,extras:hostExtras}}:{}),hostCids:hostCids.save()};
     },
     // The export carries each chord's rendered notes (its drawer pattern, or the native rhythm), as Cube
     // Dance and Tonnetz do, so the workspace Export matches the MIDI. The standalone complete_performance
@@ -399,27 +402,40 @@
     // editable ones and only gain their note links. The sync drops chord-rendered notes, so the shared
     // progression is the editable one.
     performance() {
+      // Native chords keep the id they are first given, so a deletion before them does not renumber them.
+      hostChordIds();
       const editable=CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'editable_progression'});
       const complete=CircleOfFifthsFileExchange.buildMusicStudioExchange({profile:'complete_performance'});
       const links=new Map(complete.chords.map(c=>[c.id,c.noteEventIds||[]]));
       const linked=new Set([...links.values()].flat());
       const mse={...editable,chords:editable.chords.map(c=>links.get(c.id)?.length?{...c,noteEventIds:links.get(c.id)}:c),
         noteEvents:[...(editable.noteEvents||[]),...(complete.noteEvents||[]).filter(n=>linked.has(n.id))]};
-      return hostWriteBack(hostSounding(mse));
+      return hostCids.stamp(Harmonia.fingering.withCapo(hostWriteBack(hostSounding(mse)),hostCapo()));
     },
     load(text) {
       const doc=JSON.parse(text);
       if (doc?.type==='cof_studio_project') {
         CircleOfFifthsFileExchange.loadNativeProject(doc);
         ({sections:hostSections=null,extras:hostExtras=null}=doc.hostShared||{});
+        hostCids.restore(doc.hostCids);
         return;
       }
       // Key the shared sections by position so sections[0..3] land on A..D in order.
       const keyed=Array.isArray(doc?.sections) ? {...doc,sections:doc.sections.map((s,i)=>({...s,key:SECTION_KEYS[i]||'S'+(i+1)}))} : doc;
       const result=CircleOfFifthsFileExchange.commitImportTransaction(JSON.stringify(keyed),{importMode:'replace'});
       if (!result.ok) throw Error(result.error || 'fifths declined import');
+      hostCids.remember(doc);
+      // The shared capo wins over a native one; without it the native capo stays.
+      const nativeCapo=state.capo;
+      if (doc?.extensions?.harmonia?.capo!==undefined) {
+        state.capo=Harmonia.fingering.capoOf(doc);
+        const select=document.getElementById('capoSelect');
+        if (select) select.value=String(state.capo);
+      }
       ({sections:hostSections,extras:hostExtras}=hostSectionsFrom(doc));
       hostVoice(doc);
+      // The import drew at the native capo; redraw when the shared one differs, even if no slot changed.
+      if (state.capo!==nativeCapo) renderAll();
     },
     // Sections A..D in play order; each slot is one shared chord keyed by its shared id (hostChordIds).
     chords:()=>{ const ids=hostChordIds(); return hostPlacements().map(cp=>({id:ids.get(cp.slot),startTick:cp.startTick,durationTicks:cp.durationTicks,

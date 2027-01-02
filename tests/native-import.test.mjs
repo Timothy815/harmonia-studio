@@ -5,6 +5,7 @@ import '../site/shared/exchange/session.js';
 import '../site/adapters/cube-runtime.js';
 import '../site/shared/exchange/compare.js';
 import '../site/shell/harmony-sync.js';
+import '../site/shell/chord-ids.js';
 
 const controls={cube:'#btnAddCurrent',tonnetz:'#addCustomToProgBtn'};
 const editors=[];
@@ -239,7 +240,11 @@ test('sections beyond D survive a Circle of Fifths edit',async()=>{
   const mse=fifths.call('export');
   assert.notDeepEqual(mse.chords.find(c=>c.startTick===doc.chords[2].startTick).resolvedMidiNotes,doc.chords[2].resolvedMidiNotes);
   const extra=new Set(['sec_4','sec_5']);
-  const pick=m=>JSON.parse(JSON.stringify({sections:m.sections.filter(s=>extra.has(s.id)),chords:m.chords.filter(c=>extra.has(c.sectionId))}));
+  // Every export gives its chords a stable id (site/shell/chord-ids.js); the chords are otherwise untouched.
+  const bare=({extensions,...c})=>{const {cid,...harmonia}=extensions?.harmonia||{}, rest={...extensions,harmonia};
+    if(!Object.keys(harmonia).length) delete rest.harmonia;
+    return Object.keys(rest).length?{...c,extensions:rest}:c;};
+  const pick=m=>JSON.parse(JSON.stringify({sections:m.sections.filter(s=>extra.has(s.id)),chords:m.chords.filter(c=>extra.has(c.sectionId)).map(bare)}));
   assert.equal(mse.sections.length,6);
   assert.deepEqual(pick(mse),pick(doc));
 });
@@ -273,4 +278,49 @@ for(const app of ['cube','tonnetz']) test(app+' native snapshot keeps a fingered
   assert.deepEqual(out.extensions?.harmonia?.fingered,fingered);
   assert.deepEqual(out.resolvedMidiNotes,midis);
   assert.deepEqual(target.call('chords').find(c=>c.startTick===first.startTick).midi,midis);
+});
+
+const cidsOf=mse=>mse.chords.map(c=>c.extensions?.harmonia?.cid??null);
+test('fifths chords added natively keep their own cids when a chord before them is deleted',async()=>{
+  const fifths=await open('fifths');
+  load(fifths,shared([{name:'Verse',chords:[C,F]}]));
+  const [a,b]=cidsOf(fifths.call('export'));
+  fifths.w.eval("addChordFromCircle(7,'maj'); addChordFromCircle(9,'min')");
+  const [,,x,y]=cidsOf(fifths.call('export'));
+  assert.equal(new Set([a,b,x,y]).size,4);
+  fifths.w.eval('state.sections.A.splice(0,1); renderAll()');
+  assert.deepEqual(cidsOf(fifths.call('export')),[b,x,y]);
+});
+
+test('a fifths chord inserted natively before an imported ch_1 gets a new cid',async()=>{
+  const doc=shared([{name:'Verse',chords:[C,F]}]);
+  doc.chords.forEach((c,i)=>c.id='ch_'+(i+1));
+  const fifths=await open('fifths');
+  load(fifths,doc);
+  const before=cidsOf(fifths.call('export'));
+  fifths.w.eval("state.sections.A.unshift(createSlot(7,'maj')); renderAll()");
+  const after=cidsOf(fifths.call('export'));
+  assert.deepEqual(after.slice(1),before);
+  assert.ok(after[0] && !before.includes(after[0]));
+});
+
+test('a legacy head without cids gains one shared set before any editor enters',async()=>{
+  const cube=await open('cube');
+  load(cube,Harmonia.cube.reference());
+  const strip=m=>JSON.parse(JSON.stringify(m,(k,v)=>k==='cid'||k==='hostCids'?undefined:v));
+  const mse=strip(Harmonia.harmonySync.progression(cube.call('export')));
+  const legacy={entries:[{revision:1,origin:'cube',mse,digest:Harmonia.harmonySync.create({}).digest(mse),at:'2026-01-01T00:00:00Z',
+    natives:{cube:{revision:1,snapshot:strip(cube.call('snapshot'))}}}]};
+  const m=new Map([['harmonia.harmony.head',JSON.stringify(legacy)]]);
+  const sync=Harmonia.harmonySync.create({storage:{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v))}});
+  const head=cidsOf(sync.head().mse);
+  assert.equal(new Set(head.filter(Boolean)).size,mse.chords.length);
+  const editors={cube:await open('cube'),tonnetz:await open('tonnetz')};
+  for(const app of ['cube','tonnetz']) {
+    const h=editors[app], call=async(op,payload)=>h.call(op,payload);
+    assert.equal((await sync.enter(app,call)).loaded,app==='cube'?'native':'mse');
+    assert.deepEqual(cidsOf(h.call('export')),head,app+' exports the head cids');
+    assert.deepEqual(await sync.leave(app,call),{published:false,revision:1});
+  }
+  assert.deepEqual(cidsOf(JSON.parse(m.get('harmonia.harmony.head')).entries[0].mse),head);
 });

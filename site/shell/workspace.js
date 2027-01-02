@@ -11,10 +11,10 @@
       notice=setTimeout(()=>$('transferStatus').hidden=true,4500);
   }
   const destinations=[];
-  let source, circle, linked, destination, active, pending, sending, queuedEditor, busy=false;
-  const channels=()=>[source,circle,...destinations].filter(Boolean);
-  // Cube Dance, the linked Tonnetz and Circle of Fifths share one progression; transferred copies stay independent.
-  const synced=c=>!!c && (c===source || c===linked || c===circle);
+  let source, circle, tabEditor, linked, destination, active, pending, sending, queuedEditor, busy=false;
+  const channels=()=>[source,circle,tabEditor,...destinations].filter(Boolean);
+  // Cube Dance, the linked Tonnetz, Circle of Fifths and Tablature share one progression; transferred copies stay independent.
+  const synced=c=>!!c && (c===source || c===linked || c===circle || c===tabEditor);
   $('workspace').hidden=false;
   document.body.classList.add('hosted');
   main.hidden=true;
@@ -37,9 +37,13 @@
     clearTimeout(flushTimer);
     flushTimer=setTimeout(flush,400);
   }});
-  const chordsFrom=mse=>(mse?.chords||[]).map(c=>({id:c.id,startTick:c.startTick,asPlayed:!!c.asPlayed}));
-  const decorate=mse=>({...mse,extensions:{...mse.extensions,harmonia:{...mse.extensions?.harmonia,patterns:patternStore.toMse(chordsFrom(mse))}}});
-  const sync=Harmonia.sync=Harmonia.harmonySync.create({storage,decorate});
+  const chordsFrom=mse=>(mse?.chords||[]).map(c=>({id:c.id,cid:Harmonia.chordIds.of(c),startTick:c.startTick,asPlayed:!!c.asPlayed}));
+  // An editor without a capo carries the head's, even 0, so a Cube or Tonnetz edit does not drop it
+  // and a track capo of its own does not become the shared one.
+  const carryCapo=mse=>{const head=Harmonia.sync?.head();
+    return mse.extensions?.harmonia?.capo===undefined && head ? Harmonia.fingering.withCapo(mse,Harmonia.fingering.capoOf(head.mse)) : mse};
+  const decorate=mse=>(mse=carryCapo(mse),{...mse,extensions:{...mse.extensions,harmonia:{...mse.extensions?.harmonia,patterns:patternStore.toMse(chordsFrom(mse))}}});
+  const sync=Harmonia.sync=Harmonia.harmonySync.create({storage,decorate,owned:['tab']});
   async function push(channel,silent) {
     const payload={byChord:patternStore.byChord(),swing:patternStore.swing};
     const signature=JSON.stringify(payload);
@@ -194,7 +198,7 @@
     project.rename($('projectName').value);
     update();
   };
-  const names={cube:'Cube Dance',tonnetz:'Tonnetz',fifths:'Circle of Fifths',file:'file'};
+  const names={cube:'Cube Dance',tonnetz:'Tonnetz',fifths:'Circle of Fifths',tab:'Tablature',file:'file'};
   function versions() {
     const history=sync.history(), picker=$('versions');
     const label=h=>'Revision '+h.revision+' · '+(names[h.origin]||h.origin)+' · '+new Date(h.at).toLocaleTimeString();
@@ -468,7 +472,7 @@
     const data=kind==='original' ? receipt.bytes :
       JSON.stringify(kind==='revision'?receipt.source.native:await channel.call(kind),null,2);
     const title=archived?'Original-'+(receipt.source?.title||'Cube Dance'):channel.status.title;
-    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':channel===circle?'fifths':'tonnetz');
+    saveFile(data,title,kind==='export'||kind==='original'?'mse':channel===source||kind==='revision'?'cubedance':channel===circle?'fifths':channel===tabEditor?'tab':'tonnetz');
   }
   function saveFile(data,title,suffix) {
     const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
@@ -490,11 +494,16 @@
         circle=await open('fifths');
         circle.documentId=project.register('fifths');
       }
+      // Tablature joins the shared progression on its linked chord track; show() imports the head on entry.
+      if(id==='tab' && !tabEditor) {
+        tabEditor=await open('tab');
+        tabEditor.documentId=project.register('tab');
+      }
       if(id==='tonnetz' && !(resume && destination)) {
         if(!linked) keep(linked=await open('tonnetz'));
         destination=linked;
       }
-      await show(id==='cube'?source:id==='fifths'?circle:id==='tonnetz'?destination:null,id);
+      await show(id==='cube'?source:id==='fifths'?circle:id==='tab'?tabEditor:id==='tonnetz'?destination:null,id);
   }
   function navigate(id,resume=false) {
     if(busy) {
@@ -506,7 +515,7 @@
   // A File-menu change to the head: keep the active editor's edits as a revision first.
   function revise(change) {
     return run(async()=>{
-      if(!synced(active)) throw Error('Open Cube Dance, Tonnetz or Circle of Fifths first');
+      if(!synced(active)) throw Error('Open Cube Dance, Tonnetz, Circle of Fifths or Tablature first');
       await sync.leave(active.app,active.call);
       await change(active);
     });
@@ -526,7 +535,7 @@
       if(file.size>32*1024*1024) throw Error('Shared file exceeds 32 MiB');
       const data=JSON.parse(await file.text());
       if(data?.format!=='harmonia-harmony/1' || !data.head?.mse) throw Error('Not a Harmonia shared progression');
-      await sync.adopt(data.head.mse,c.app,c.call,restorer(c));
+      await sync.adopt(data.head.mse,c.app,c.call,restorer(c),data.head.natives);
     });
   };
   $('resume').onclick=$('back').onclick=()=>navigate('cube');

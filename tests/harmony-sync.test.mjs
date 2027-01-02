@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import '../site/shared/exchange/session.js';
 import '../site/shell/harmony-sync.js';
 import '../site/shell/meter.js';
+import '../site/shell/fingering.js';
 
 const store=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v))}};
 const chord=(start,midi)=>({id:'c'+Math.random(),startTick:start,durationTicks:960,symbol:'C',resolvedMidiNotes:midi});
@@ -248,4 +249,134 @@ test('leave publishes a meter-only change as music',async()=>{
   await sync.leave('cube',cube.call);
   assert.equal(sync.head().revision,2);
   assert.ok(!sync.head().patternOnly);
+});
+
+test('digest carries the capo only when it is not 0',()=>{
+  const {digest}=create(), base=mse([60,64]);
+  const capo=n=>Harmonia.fingering.withCapo(base,n);
+  assert.equal(digest(capo(0)),digest(base));
+  assert.notEqual(digest(capo(2)),digest(base));
+  assert.notEqual(digest(capo(2)),digest(capo(3)));
+});
+test('an older document carrying only a native capo digests as that capo',()=>{
+  const {digest}=create(), base=mse([60,64]);
+  const native={...base,extensions:{...base.extensions,circleOfFifths:{capo:2}}};
+  assert.equal(digest(native),digest(Harmonia.fingering.withCapo(base,2)));
+});
+
+test('a publish from one editor keeps the other editors\' snapshots at their older revisions',async()=>{
+  const sync=create(), cube=editor(mse([60])), tab=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tab',tab.call);
+  tab.set(tab.imports[0]);
+  await sync.leave('tab',tab.call);
+  assert.equal(sync.head().natives.tab.revision,1);
+  cube.set(mse([62]));
+  await sync.leave('cube',cube.call);
+  const head=sync.head();
+  assert.equal(head.revision,2);
+  assert.equal(head.natives.cube.revision,2);
+  assert.equal(head.natives.tab?.revision,1,'carried forward, still at its own revision');
+  assert.equal(head.natives.tab.snapshot.native,true);
+});
+
+test('an editor with owned tracks loads its older snapshot, then the new progression',async()=>{
+  const storage=store(), sync=Harmonia.harmonySync.create({storage,owned:['tab']});
+  const cube=editor(mse([60])), tab=editor(mse()), tonnetz=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tab',tab.call);
+  await sync.enter('tonnetz',tonnetz.call);
+  tab.set(tab.imports[0]);
+  await sync.leave('tab',tab.call);
+  tonnetz.set(tonnetz.imports[0]);
+  await sync.leave('tonnetz',tonnetz.call);
+  cube.set(mse([62]));
+  await sync.leave('cube',cube.call);
+  const reloaded=Harmonia.harmonySync.create({storage,owned:['tab']}), fresh=editor(mse()), other=editor(mse());
+  assert.deepEqual(await reloaded.enter('tab',fresh.call),{loaded:'mse',revision:2});
+  assert.equal(fresh.imports.length,2);
+  assert.equal(fresh.imports[0].native,true,'its own tracks first');
+  assert.equal(fresh.imports[1].chords[0].resolvedMidiNotes[0],62,'then the progression they slide with');
+  await reloaded.enter('tonnetz',other.call);
+  assert.equal(other.imports.length,1,'an editor without owned tracks ignores its older snapshot');
+  assert.equal(other.imports[0].chords[0].resolvedMidiNotes[0],62);
+});
+
+test('restore keeps a carried-forward snapshot at its older revision',async()=>{
+  const sync=create(), cube=editor(mse([60])), tab=editor(mse());
+  await sync.leave('cube',cube.call);
+  await sync.enter('tab',tab.call);
+  tab.set(tab.imports[0]);
+  await sync.leave('tab',tab.call);
+  cube.set(mse([62]));
+  await sync.leave('cube',cube.call);
+  await sync.restore(2,'cube',cube.call);
+  const head=sync.head();
+  assert.equal(head.revision,3);
+  assert.equal(head.natives.cube.revision,3);
+  assert.equal(head.natives.tab.revision,1);
+});
+
+test('adopt keeps a file\'s native snapshots, never current, for the owned editor alone',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor(mse()), cube=editor(mse());
+  const natives={tab:{revision:4,snapshot:{native:true}},cube:{revision:4,snapshot:{native:true}},bad:null,worse:{revision:4}};
+  assert.deepEqual(await sync.adopt(mse([50]),'cube',cube.call,undefined,natives),{loaded:'mse',revision:1});
+  assert.equal(cube.imports.length,1,'a non-owned editor loads only the progression');
+  assert.equal(cube.imports[0].chords[0].resolvedMidiNotes[0],50);
+  assert.deepEqual(Object.keys(sync.head().natives).sort(),['cube','tab'],'malformed entries are dropped');
+  assert.equal(sync.head().natives.tab.revision,0,'not current for the new head');
+  await sync.enter('tab',tab.call);
+  assert.equal(tab.imports.length,2);
+  assert.equal(tab.imports[0].native,true,'its own tracks first');
+  assert.equal(tab.imports[1].chords[0].resolvedMidiNotes[0],50,'then the file progression');
+});
+
+test('an owned editor with no chords leaves the head alone; another editor can still clear it',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']});
+  const cube=editor(mse([60,62,64,65,67,69])), tab=editor({...mse(),chords:[],noteEvents:[]});
+  await sync.leave('cube',cube.call);
+  await sync.enter('tab',tab.call);
+  assert.deepEqual(await sync.leave('tab',tab.call),{published:false,revision:1});
+  assert.equal(sync.head().mse.chords.length,6);
+  assert.equal(sync.head().natives.tab.revision,0,'its snapshot is never current');
+  cube.set({...mse(),chords:[],noteEvents:[]});
+  assert.deepEqual(await sync.leave('cube',cube.call),{published:true,revision:2});
+  assert.equal(sync.head().mse.chords.length,0);
+});
+
+test('an owned editor with no head publishes an empty progression once, its snapshot current',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor({...mse(),chords:[],noteEvents:[]});
+  assert.deepEqual(await sync.leave('tab',tab.call),{published:true,revision:1});
+  assert.equal(sync.head().natives.tab.revision,1);
+  assert.deepEqual(await sync.leave('tab',tab.call),{published:false,revision:1},'a revisit publishes nothing');
+  assert.equal(sync.head().natives.tab.revision,1);
+});
+
+test('an owned editor with no head and no tracks of its own publishes nothing',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor({...mse(),chords:[],noteEvents:[]});
+  const call=async op=>op==='snapshot' ? {owned:false} : tab.call(op);
+  assert.deepEqual(await sync.leave('tab',call),{published:false,revision:0});
+  assert.equal(sync.head(),null,'the next editor keeps its own starting progression');
+});
+
+test('a file with no snapshot for an owned editor leaves it blank before the progression',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor(mse([60]));
+  await sync.adopt(mse([62]),'tab',tab.call);
+  assert.deepEqual(tab.imports[0],{blank:true});
+  assert.equal(tab.imports[1].chords[0].resolvedMidiNotes[0],62);
+  const again=editor(mse([60]));
+  await sync.adopt(mse([64]),'tab',again.call,null,{tab:{revision:3,snapshot:{native:true}}});
+  assert.deepEqual(again.imports[0],{native:true},'a file\'s own snapshot still comes first');
+});
+
+test('an as-played chord keeps its notes through the progression',()=>{
+  const doc=mse([60,62]);
+  doc.chords[0]={...doc.chords[0],asPlayed:true,noteEventIds:[doc.noteEvents[0].id]};
+  doc.noteEvents[0].chordId=doc.chords[0].id;
+  doc.chords[1].noteEventIds=[doc.noteEvents[1].id];
+  doc.noteEvents[1].chordId=doc.chords[1].id;
+  const out=Harmonia.harmonySync.progression(doc);
+  assert.deepEqual(out.chords[0].noteEventIds,[doc.noteEvents[0].id]);
+  assert.equal(out.chords[1].noteEventIds,undefined,'a rendered chord drops its notes');
+  assert.deepEqual(out.noteEvents.map(n=>n.id),[doc.noteEvents[0].id]);
 });

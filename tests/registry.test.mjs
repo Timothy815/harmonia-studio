@@ -5,10 +5,10 @@ import {runInNewContext} from 'node:vm';
 
 const H={};
 runInNewContext(readFileSync('site/shell/registry.js','utf8'),{Harmonia:H,crypto});
-test('registry lists runtimes tonnetz,cube,fifths',()=>{
+test('registry lists runtimes tonnetz,cube,fifths,tab',()=>{
   assert.equal(H.registry.groups.length,5);
   assert.equal(new Set(H.registry.tools.map(t=>t.id)).size,8);
-  assert.equal(H.registry.tools.filter(t=>t.runtime).map(t=>t.id).join(','),'tonnetz,cube,fifths');
+  assert.equal(H.registry.tools.filter(t=>t.runtime).map(t=>t.id).join(','),'tonnetz,cube,fifths,tab');
   for(const tool of H.registry.tools) assert.ok(Object.isFrozen(tool));
 });
 test('project identity survives rename, selection and editor updates',()=>{
@@ -17,7 +17,7 @@ test('project identity survives rename, selection and editor updates',()=>{
   p.rename('  Sketch  ');
   const id=p.register('cube');
   p.select('cube',id);
-  p.select('tab');
+  p.select('notation');
   assert.equal(p.resume('Harmony'),'cube');
   assert.equal(p.view.group,'Compose');
   assert.equal(p.identity.title,'Sketch');
@@ -25,7 +25,8 @@ test('project identity survives rename, selection and editor updates',()=>{
   assert.equal(p.identity.created,initial.created);
   assert.throws(()=>p.select('tonnetz',id));
   assert.throws(()=>p.register('notation'));
-  assert.equal(p.view.editor,'tab');
+  assert.equal(H.registry.get('tab').group,'Harmony');
+  assert.equal(p.view.editor,'notation');
 });
 test('session rejects stale observations, duplicate IDs and unknown origins atomically',()=>{
   const p=H.createProject((()=>{let i=0;return ()=>i++?'fixed':'session'})());

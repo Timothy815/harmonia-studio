@@ -89,6 +89,12 @@
       notes=[...step.hostFingered.midis];
       bassMidi=state.pedalBassPc!==null && state.pedalBassPc!==undefined ? pcToBassMidi(state.pedalBassPc) : null;
     }
+    // An as-played chord sounds its own notes, in their written rhythm.
+    const owned=step?.hostFingered ? [] : ownedNotes(step);
+    if (owned.length) {
+      const at=Number.isFinite(step.startTick) ? step.startTick : Math.min(...owned.map(n=>n.startTick));
+      return owned.map(n=>({offsetBeats:(n.startTick-at)/960,durBeats:n.durationTicks/960,notes:[n.midi],vel:n.velocity??92,hosted:true}));
+    }
     if (!hostedPattern(step)) return buildGrooveEvents(notes, bassMidi, beats, state.groove);
     const voiced=slashVoicing(step, notes);
     const out=renderHosted(step, voiced, 0, Math.round(beats*960))
@@ -174,15 +180,25 @@
   // Hosted, the dock stays pinned to the bottom at every width so the shared drawer can stack on it.
   document.head.append(Object.assign(document.createElement('style'),
     {textContent:'.app-shell{height:100vh;min-height:0}.workspace{overflow:auto}'}));
+  // The shared chord ids this editor imported, re-attached on export (site/shell/chord-ids.js); the native snapshot keeps them.
+  const hostCids=Harmonia.chordIds.track(), hostParsed=new WeakMap();
+  // Chords whose steps own their notes go out as played, so the shared progression keeps those notes.
+  const hostAsPlayed=mse=>{ const played=new Set(editor.chords().filter(c=>c.asPlayed).map(c=>c.id)); if (played.size) mse.chords=(mse.chords||[]).map(c=>played.has(c.id)?{...c,asPlayed:true}:c); return mse; };
   const editor = {
     id:'tonnetz', version:'3.0.1',
     title:()=>state.songTitle, playing:()=>state.isPlayingProg,
-    snapshot:()=>TonnetzFileExchange.buildNativeProject(),
-    performance:()=>TonnetzFileExchange.buildMusicStudioExchange(),
-    parse:text=>TonnetzFileExchange.parseJsonExchange(text),
+    snapshot:()=>({...TonnetzFileExchange.buildNativeProject(),hostCids:hostCids.save()}),
+    performance:()=>hostCids.stamp(hostAsPlayed(TonnetzFileExchange.buildMusicStudioExchange())),
+    parse(text) {
+      const parsed=TonnetzFileExchange.parseJsonExchange(text);
+      if (parsed && typeof parsed==='object') hostParsed.set(parsed,text);
+      return parsed;
+    },
     commit(parsed) {
       const result=commitImportTransaction(parsed,{mode:'replace'});
       if (!result.ok) throw Error('tonnetz declined import');
+      const doc=JSON.parse(hostParsed.get(parsed)||'null');
+      if (Array.isArray(doc?.hostCids)) hostCids.restore(doc.hostCids); else hostCids.remember(doc);
       setTransposeMode('literal');
     },
     // The piece's meter from the pattern drawer: lengths arrive already converted, so chords re-lay end to end.

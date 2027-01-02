@@ -247,16 +247,23 @@ try {
   assert.ok(resources.every(a=>a.url.searchParams.has('v')));
   assert.equal(new Set(resources.map(a=>a.url.search)).size,1);
   const cube=page.frameLocator('iframe[title="Cube Dance Composer Studio"]');
-  await cube.locator('#btnAddCurrent').click();
   const original=()=>cube.locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').noteEvents);
-  const notes=await original();
+  const before=JSON.stringify(await original());
+  await cube.locator('#btnAddCurrent').click();
+  // The shell pushes the new chord's pattern a few messages after the click; read once the notes settle.
+  let notes=await original();
+  for(let settled=0;settled<3;) {
+    await page.waitForTimeout(250);
+    const next=await original();
+    settled=JSON.stringify(next)===JSON.stringify(notes) && JSON.stringify(next)!==before ? settled+1 : 0;
+    notes=next;
+  }
   await page.focus('#workspaceMenu');
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
-  await page.locator('#tab').waitFor();
-  await page.locator('#tab').press('Space');
-  await page.waitForSelector('#tab[aria-pressed=true]');
+  // Compose holds one planned tool, so its button is hidden and only pressed.
+  await page.waitForSelector('#notation[aria-pressed=true]',{state:'attached'});
   async function group(name) {
     await page.click('#workspaceMenu');
     await page.click('#group-'+name);
@@ -268,7 +275,7 @@ try {
     assert.ok(!await page.isVisible('#tools') && !await page.isVisible('#editorMenu'));
   }
   await group('Compose');
-  await page.waitForSelector('#tab[aria-pressed=true]');
+  await page.waitForSelector('#notation[aria-pressed=true]',{state:'attached'});
   await group('Harmony');
   await page.waitForSelector('#cube[aria-pressed=true]');
   // The layout pass opened Circle of Fifths once; no other editor opens.

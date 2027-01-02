@@ -116,6 +116,8 @@
         hostPatterns.byChord=JSON.parse(JSON.stringify(byChord));
         hostPatterns.swing=swing;
         hostPatterns.enabled=true;
+        // Adapters that render patterns ahead of playback (Tablature) re-render now.
+        editor.setPatterns?.();
         // A silent push restores stored patterns after a load; it is not an edit.
         if (!silent) changed();
         return summary();
