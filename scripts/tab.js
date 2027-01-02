@@ -61,7 +61,7 @@
       let notes;
       if (edit) notes=edit.rows;
       else if (played.length) notes=played.map(n=>({startTick:n.startTick,durationTicks:n.durationTicks,midi:n.midi,velocity:n.velocity,
-        ...(n.string ? {string:n.string,fret:n.fret} : {})}));
+        ...(n.string ? {string:n.string,fret:n.fret} : {}),...(n.tech ? {tech:n.tech} : {})}));
       else if (pattern && midi.length) notes=Harmonia.patterns.renderChord({startTick:0,durationTicks,midi},pattern,hostPatterns.swing)
         .map(e=>({...e,startTick:e.startTick+start}));
       else notes=midi.map(m=>({startTick:start,durationTicks,midi:m,velocity:92}));
@@ -232,7 +232,8 @@
   const beatRows=(b,track)=>(b.beat.notes||[]).flatMap((n,s)=>{
     const midi=n ? getSoundingMidi(s,n.fret,track) : null;
     return midi===null ? [] : [{startTick:b.startTick,durationTicks:b.durationTicks,midi,
-      velocity:dynamicToMidiVelocity(b.beat.dyn,{ghost:n.ghost,tech:n.tech}),string:s+1,fret:Number(n.fret),chordId:n.chordId}];
+      velocity:dynamicToMidiVelocity(b.beat.dyn,{ghost:n.ghost,tech:n.tech}),string:s+1,fret:Number(n.fret),chordId:n.chordId,
+      ...(n.tech ? {tech:n.tech} : {})}];
   });
   // Notes written on the chord track in no chord. They sound where they are written and join no chord.
   function readLoose() {
@@ -287,7 +288,8 @@
     for (const c of sharedChords()) if (gone.has(c.id)) { delete handEdits[keyOf(c)]; delete keptTech[keyOf(c)]; }
     const earlier=new Set(kept.filter(c=>c.asPlayed).map(c=>c.id));
     const notes=rows.map((r,i)=>({id:'tn_'+id+'_'+i,trackId:chord.trackId,chordId:id,startTick:r.startTick,durationTicks:r.durationTicks,
-      midi:r.midi,velocity:r.velocity,channel:0,role:'performance',origin:'tablature',string:r.string,fret:r.fret}));
+      midi:r.midi,velocity:r.velocity,channel:0,role:'performance',origin:'tablature',string:r.string,fret:r.fret,
+      ...(r.tech ? {tech:r.tech} : {})}));
     hostProgression.noteEvents=(hostProgression.noteEvents||[]).filter(e=>!gone.has(e.chordId) &&
       !(earlier.has(e.chordId) && e.startTick>=start)).concat(notes);
     const next=[...kept,chord].sort((a,b)=>(a.startTick||0)-(b.startTick||0));
@@ -637,8 +639,24 @@
         {mode:'replace',trackMap:{[CHORD_TRACK]:'new_guitar'}});
       if (!result.ok) throw Error(result.error || 'tab declined import');
       state.capo=Harmonia.fingering.capoOf(doc);
+      // An as-played chord's strings, frets and techniques, which another editor need not carry.
+      const placed=new Map(sharedChords().filter(c=>c.asPlayed).map(c=>[keyOf(c),{start:Math.round(c.startTick||0),
+        notes:(hostProgression.noteEvents||[]).filter(n=>n.chordId===c.id && n.string)}]));
       hostProgression=deepClone(doc);
       hostCids.remember(doc);
+      // They go back onto the same chord's notes of the same pitch at the same place in it.
+      for (const c of sharedChords()) {
+        const was=c.asPlayed && placed.get(keyOf(c));
+        if (!was) continue;
+        const left=[...was.notes], start=Math.round(c.startTick||0);
+        for (const n of hostProgression.noteEvents||[]) {
+          if (n.chordId!==c.id || n.string) continue;
+          const i=left.findIndex(o=>o.midi===n.midi && Math.round(o.startTick)-was.start===Math.round(n.startTick)-start);
+          if (i<0) continue;
+          const [o]=left.splice(i,1);
+          Object.assign(n,{string:o.string,fret:o.fret},o.tech ? {tech:o.tech} : {});
+        }
+      }
       // Tablature owns its hand edits: each follows its chord, onto the new chord's tones when it changed.
       const next=new Map(sharedChords().map(c=>[keyOf(c),c]));
       for (const [k,edit] of Object.entries(handEdits)) {

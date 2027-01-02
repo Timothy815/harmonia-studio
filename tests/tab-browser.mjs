@@ -825,6 +825,41 @@ try {
     await q.p.close();
   }
 
+  // an as-played chord keeps its strings and techniques through an edit elsewhere
+  {
+    const {p,fr,tf,go}=await fresh();
+    await fr().locator('#btnClearSec').click();
+    await p.waitForTimeout(500);
+    await go('tab');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    await tab.locator('[data-tr-sel="0"]').click();
+    const cell=(m,b,s)=>tab.locator(`.tab-cell[data-m="${m}"][data-b="${b}"][data-s="${s}"]`);
+    // E with its top E on both the B and high E strings, then 5h7 on the B string.
+    for (const [b,s,f] of [[0,3,2],[0,2,1],[0,1,5],[0,0,0],[2,1,5],[3,1,7]]) { await cell(0,b,s).click(); await p.keyboard.press(String(f)); }
+    await cell(0,2,1).click();
+    await tab.locator('#modifierBtnsRow [data-tech="h"]').click();
+    await p.waitForTimeout(300);
+    await cell(0,0,0).click();
+    await tab.locator('#markChordBtn').click();
+    for (const [s,f] of Object.entries({4:0,3:2,2:2,1:2,0:0})) { await cell(1,0,s).click(); await p.keyboard.press(String(f)); }
+    await cell(1,0,0).click();
+    await tab.locator('#markChordBtn').click();
+    const picture=()=>tf().evaluate(()=>window.__HARMONIA_TAB__.trackBeats().filter(b=>b.mi===0)
+      .flatMap(b=>(b.beat.notes||[]).map((n,s)=>n && [b.startTick,s,Number(n.fret),n.tech||'']).filter(Boolean)));
+    const before=await picture();
+    assert.ok(before.some(r=>r[1]===0 && r[2]===0) && before.some(r=>r[0]===0 && r[1]===1 && r[2]===5),'both E strings are written');
+    assert.ok(before.some(r=>r[3]==='h'),'the hammer-on is written');
+    await go('tonnetz');
+    await fr().locator('.prog-pill').nth(1).dispatchEvent('click');
+    await fr().locator('#scopeChordBtn').dispatchEvent('click');
+    await fr().locator('[data-td-op="R"]').dispatchEvent('click');
+    await p.waitForTimeout(500);
+    await go('tab');
+    assert.equal((await p.evaluate(()=>Harmonia.sync.head())).origin,'tonnetz','Tonnetz published its edit');
+    assert.deepEqual(await picture(),before,'the stamped chord looks exactly as before');
+    await p.close();
+  }
+
   assert.deepEqual(errors,[]);
   console.log('tab-browser: ok');
 } finally {
