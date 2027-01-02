@@ -342,9 +342,9 @@ try {
   };
   const cmp=(a,b)=>{for(let i=0;i<a.length;i++) if(a[i]!==b[i]) return a[i]<b[i]?-1:1; return 0};
   const midiRows=bytes=>readMidi(bytes).map(([s,d,m,v])=>[Math.round(s*960),Math.round(d*960),m,v]).sort(cmp);
-  const download=async(p,where)=>{
+  const download=async(p,where,button='#exportMidiBtn')=>{
     const dl=p.waitForEvent('download');
-    await where.locator('#exportMidiBtn').dispatchEvent('click');
+    await where.locator(button).dispatchEvent('click');
     const chunks=[];for await(const c of await (await dl).createReadStream()) chunks.push(c);
     return new Uint8Array(Buffer.concat(chunks));
   };
@@ -395,9 +395,10 @@ try {
     await p.close();
   }
 
-  // stamps survive an edit in another editor
-  for (const [app,edit] of [
+  // stamps survive an edit in another editor; in Cube too, whose own MIDI plays them as written
+  for (const [app,edit,midiButton] of [
     ['tonnetz',async fr=>{ await fr().locator('.prog-pill').nth(1).dispatchEvent('click'); await fr().locator('#scopeChordBtn').dispatchEvent('click'); await fr().locator('[data-td-op="R"]').dispatchEvent('click'); }],
+    ['cube',async fr=>{ await fr().locator('.arr-chip').nth(1).dispatchEvent('click'); await fr().locator('[data-tscope="chord"]').dispatchEvent('click'); await fr().locator('.iv-btn[data-iv="2"]').dispatchEvent('click'); },'#btnExportMidi'],
   ]) {
     const {p,fr,tf,go}=await fresh();
     await fr().locator('#btnClearSec').click();
@@ -412,6 +413,12 @@ try {
     await go(app);
     await edit(fr);
     await p.waitForTimeout(500);
+    if (midiButton) {
+      // Cube's rendered performance MIDI is what it plays; its progression MIDI is block chords by design.
+      await fr().locator('#selMidiMode').evaluate(el=>{el.value='performance';});
+      const own=midiRows(await download(p,fr(),midiButton));
+      for (const i of [0,2,3]) assert.deepEqual(inSpan(own,i),inSpan(rowsBefore,i),app+': its own MIDI plays chord '+i+' as written');
+    }
     await go('tab');
     assert.equal((await p.evaluate(()=>Harmonia.sync.head())).origin,app,app+' published its edit');
     const after=await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.stamps());

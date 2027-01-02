@@ -273,9 +273,13 @@ export function runtime(app) {
     replace('      nextArr[idx] = res.nextStep;\n    }',"      nextArr[idx] = res.nextStep;\n    }\n    hostTransposeSteps(arr, nextArr, indices, delta);");
     replace('    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);',"    hostNoteTranspose();\n    pushUndo();\n    applyPendingPerfEventDeltas(nextArr);");
     replace('    const pv = state.pendingPreview;\n    pushUndo();','    const pv = state.pendingPreview;\n    hostNoteTranspose();\n    pushUndo();');
-    // A fingered chord lives on its step, so native saves and undo snapshots keep it.
+    // Only a chord imported as played keeps its written notes; others still take Cube's voicing.
+    replace('            preserveImportedEvents: !isAnalysis && Boolean(relNotes && relNotes.length),',
+      '            preserveImportedEvents: !isAnalysis && ch.asPlayed === true && Boolean(relNotes && relNotes.length),');
+    // A fingered chord, and a chord imported as played with its written notes, live on the step,
+    // so native saves and undo snapshots keep them and export and playback render those notes.
     replace('      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null\n    };',
-      '      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null,\n      ...(opts.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(opts.hostFingered)) } : {})\n    };');
+      '      importedMetadata: opts.importedMetadata ? JSON.parse(JSON.stringify(opts.importedMetadata)) : null,\n      ...(opts.hostFingered ? { hostFingered: JSON.parse(JSON.stringify(opts.hostFingered)) } : {}),\n      ...(opts.preserveImportedEvents && opts.importedNoteEvents?.length ? { importedNoteEvents: JSON.parse(JSON.stringify(opts.importedNoteEvents)), preserveImportedEvents: true } : {})\n    };');
     // Voicing controls cannot reshape a fingered chord.
     insert("  function returnSelectedStepToAutoVoicing() {\n    const step = getSelectedStep();\n    if (!step) { showToast('Select an arrangement chord first'); return false; }",
       "    if (step.hostFingered) { showToast('A fingered chord keeps its fingered notes'); return false; }");
