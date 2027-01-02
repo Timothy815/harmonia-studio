@@ -470,9 +470,13 @@ try {
     await p.waitForTimeout(300);
     await tab.locator('#modifierBtnsRow [data-tech="h"]').click();
     await p.waitForTimeout(500);
+    // And an F, in neither E nor the chord it becomes, on the A string.
+    await cell(4).click(); await p.keyboard.press('8');
+    await p.waitForTimeout(500);
     const edited=await part();
     assert.ok(edited.some(r=>r.midi===68 && r.string===1),'the moved note plays on the high E string');
     assert.ok(!edited.some(r=>r.string===2),'nothing plays on the B string');
+    assert.ok(edited.some(r=>r.midi===53 && r.string===5),'the F plays on the A string');
     assert.equal(await tab.locator('.hand-mark').first().textContent(),'Edited in tab','the edited chord is marked');
     const tabRows=midiRows(await download(p,tab));
     assert.ok(inSpan(tabRows).length,'Tablature sounds chord 3');
@@ -506,7 +510,9 @@ try {
     assert.deepEqual(onsets(moved),onsets(edited),'the hand edit keeps its onsets');
     const pcs=new Set(now.midi.map(m=>m%12));
     for (const r of moved) assert.ok(pcs.has(r.midi%12) || r.flag==='Not in new chord','each note takes the new chord or is marked');
-    if (moved.some(r=>r.flag)) assert.ok(await tab.locator('.hand-unmatched').count()>0,'an unmatched note is marked in the tab');
+    assert.ok(moved.some(r=>r.midi===53 && r.flag==='Not in new chord'),'the F keeps its pitch and is marked');
+    assert.ok(await tab.locator('.hand-unmatched').count()>0,'an unmatched note is marked in the tab');
+    assert.ok((await tab.locator('body').textContent()).includes('Not in new chord'),'the mark reads Not in new chord');
     assert.ok(moved.some(r=>r.tech==='h'),'the hammer-on stays');
     assert.equal(await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.chords()[2].asPlayed),true,'the retargeted edit still plays as edited');
 
@@ -515,6 +521,9 @@ try {
     await cell(0).click();
     await tab.locator('#sendPatternBtn').click();
     assert.ok((await tab.locator('#sendPatternReport').textContent()).includes('Kept in tab: hammer-on'),'the report names the technique kept in the tab');
+    const techs=()=>tf().evaluate(span=>window.__HARMONIA_TAB__.state.tracks.find(t=>t.id==='harmonia-chords').measures
+      .flatMap(m=>m.beats).flatMap(b=>b.notes||[]).filter(n=>n && n.exactStartTick>=span[0] && n.exactStartTick<span[1]).map(n=>n.tech),span);
+    assert.ok((await techs()).includes('h'),'the hammer-on is still in the tab');
     const back=await entry(now.id,'pattern');
     assert.equal(back.asPlayed,false,'the drawer shows the chord with a pattern');
     assert.equal(back.locked,false,'a chord sent to pattern is not locked');
@@ -548,6 +557,12 @@ try {
     assert.ok((await p.evaluate(()=>Harmonia.sync.head().mse.noteEvents.map(n=>[n.startTick,n.midi]))).some(([t,m])=>t===0 && m===62),'the head carries the edit');
     await go('tab');
     check(midiRows(await download(p,tab)),'Tablature after a redraw');
+    // A chord written inside it ends the edited chord there, and its edit with it.
+    const c0=await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.stamps()[0].cid);
+    await tf().evaluate(()=>window.__HARMONIA_TAB__.stamp({mIdx:0,from:1}));
+    const trimmed=await tf().evaluate(k=>window.__HARMONIA_TAB__.handEdits[k]?.rows,c0);
+    assert.ok(trimmed?.length,'the edit stays on the trimmed chord');
+    assert.ok(trimmed.every(r=>r.startTick+r.durationTicks<=1920),'the edit ends where the new chord begins');
     await p.close();
   }
 

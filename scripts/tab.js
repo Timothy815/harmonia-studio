@@ -8,7 +8,7 @@
   var CHORD_TRACK='harmonia-chords', hostProgression=null, chordPart=[], hostFlags=[];
   // Hand edits: a chord's beats changed on the chord track, kept as exact 960-PPQ rows by cid. They play and
   // publish as played until sent back to a pattern. drawnSig is each chord's beats as last drawn, under drawnTs.
-  var handEdits={}, drawnSig=null, drawnTs=null, drawnRows=[], pendingPattern={}, capturing=false;
+  var handEdits={}, keptTech={}, drawnSig=null, drawnTs=null, drawnRows=[], pendingPattern={}, capturing=false;
   const UNMATCHED='Not in new chord';
   const CAPO_MARK='Capo above this shape; fingering changed to keep the sound';
   // The single linked chord track, created on demand at the top of the track list.
@@ -28,6 +28,19 @@
     return [...new Set(midis.map(Math.round))].sort((a,b)=>a-b);
   }
   const keyOf=c=>Harmonia.chordIds.of(c)||c.id, editOf=c=>handEdits[keyOf(c)];
+  // A chord sent back to a pattern keeps its techniques on the rebuilt notes until the chord changes.
+  const techSig=c=>[Math.round(c.startTick||0),Math.round(c.durationTicks||0),sounding(c).join()].join('/');
+  // Each technique lands on an unused note at its onset, on its string or its pitch.
+  function placeTech(notes,techs) {
+    const out=notes.map(n=>({...n})), landed=[], missed=[];
+    for (const t of techs) {
+      const j=out.findIndex(n=>!n.tech && Math.abs(n.startTick-t.startTick)<120 && ((n.string && n.string===t.string) || n.midi===t.midi));
+      if (j<0) { missed.push(t); continue; }
+      out[j].tech=t.tech;
+      landed.push(t);
+    }
+    return {notes:out,landed,missed};
+  }
   // Rebuild the chord part from the shared chords and the drawer patterns, then redraw its picture.
   function renderPart(loose,minTicks,written) {
     captureEdits();
@@ -44,7 +57,7 @@
       // An as-played chord contributes its own notes, as they are.
       const played=chord.asPlayed ? own.filter(n=>n.chordId===chord.id) : [];
       const pattern=hostPatterns?.enabled && !chord.asPlayed ? pendingPattern[chord.id]||hostPatterns.byChord[chord.id] : null;
-      const edit=skip===chord ? null : editOf(chord);
+      const edit=skip===chord ? null : editOf(chord), k=keyOf(chord);
       let notes;
       if (edit) notes=edit.rows;
       else if (played.length) notes=played.map(n=>({startTick:n.startTick,durationTicks:n.durationTicks,midi:n.midi,velocity:n.velocity,
@@ -52,6 +65,10 @@
       else if (pattern && midi.length) notes=Harmonia.patterns.renderChord({startTick:0,durationTicks,midi},pattern,hostPatterns.swing)
         .map(e=>({...e,startTick:e.startTick+start}));
       else notes=midi.map(m=>({startTick:start,durationTicks,midi:m,velocity:92}));
+      if (!edit && keptTech[k]) {
+        if (keptTech[k].sig!==techSig(chord)) delete keptTech[k];
+        else notes=placeTech(notes,keptTech[k].techs).notes;
+      }
       for (const n of notes) rows.push({cid:chord.id,startTick:Math.round(n.startTick),durationTicks:Math.max(1,Math.round(n.durationTicks)),
         midi:Math.round(n.midi),velocity:Math.max(1,Math.min(127,Math.round(n.velocity??92))),...(n.string ? {string:n.string,fret:n.fret} : {}),
         ...(n.tech ? {tech:n.tech} : {}),...(n.ghost ? {ghost:true} : {}),...(n.flag ? {flag:n.flag} : {})});
@@ -78,6 +95,8 @@
     for (const c of sharedChords()) {
       const k=keyOf(c);
       const was=drawnSig[k];
+      // A moved span is skipped: every path that moves one (stamp, setMeter, load) captures first, or its redraw
+      // would overwrite the edit.
       if (now[k]===was || !was || was.split(':')[0]!==now[k].split(':')[0]) continue;
       changed=true;
       const rows=beats.filter(b=>b.startTick>=c.startTick && b.startTick<c.startTick+c.durationTicks).flatMap(b=>(b.beat.notes||[]).flatMap((n,s)=>{
@@ -91,6 +110,9 @@
       })).sort((a,b)=>a.startTick-b.startTick || a.midi-b.midi);
       const base=partRows(c).filter(r=>r.cid===c.id), plain=r=>[r.startTick,r.durationTicks,r.midi,r.velocity].join();
       const same=!rows.some(r=>r.tech || r.ghost) && rows.map(plain).sort().join('|')===base.map(plain).sort().join('|');
+      // A new edit replaces what the chord was sent back with.
+      delete keptTech[k];
+      delete pendingPattern[c.id];
       if (!rows.length || same) delete handEdits[k];
       else handEdits[k]={rows,techniques:[...new Set(rows.map(r=>r.tech).filter(Boolean))]};
     }
@@ -244,7 +266,12 @@
       if (c===same) return false;
       const at=c.startTick||0;
       if (at>=start && at<end) { gone.add(c.id); return false; }
-      if (at<start && at+(c.durationTicks||0)>start) c.durationTicks=start-at;
+      if (at<start && at+(c.durationTicks||0)>start) {
+        c.durationTicks=start-at;
+        const e=editOf(c);
+        if (e) e.rows=e.rows.filter(r=>r.startTick<start).map(r=>r.startTick+r.durationTicks>start ? {...r,durationTicks:start-r.startTick} : r);
+        if (e && !e.rows.length) delete handEdits[keyOf(c)];
+      }
       return true;
     });
     const ids=new Set((hostProgression.chords||[]).map(c=>c.id));
@@ -257,7 +284,7 @@
       resolvedMidiNotes:midis,inversion:rec.inversion,voicingMode:'exact_midi',asPlayed:true,
       extensions:{...base.extensions,harmonia:{...base.extensions?.harmonia,fingered}}};
     gone.add(id);
-    for (const c of sharedChords()) if (gone.has(c.id)) delete handEdits[keyOf(c)];
+    for (const c of sharedChords()) if (gone.has(c.id)) { delete handEdits[keyOf(c)]; delete keptTech[keyOf(c)]; }
     const earlier=new Set(kept.filter(c=>c.asPlayed).map(c=>c.id));
     const notes=rows.map((r,i)=>({id:'tn_'+id+'_'+i,trackId:chord.trackId,chordId:id,startTick:r.startTick,durationTicks:r.durationTicks,
       midi:r.midi,velocity:r.velocity,channel:0,role:'performance',origin:'tablature',string:r.string,fret:r.fret}));
@@ -320,19 +347,23 @@
     captureEdits();
     const chord=sharedChords().find(c=>keyOf(c)===k || c.id===k), edit=chord && editOf(chord);
     if (!edit) return null;
-    const pattern=toPattern(chord,edit.rows);
-    const kept=[...new Set(edit.rows.map(r=>TECH_NAMES[r.tech]).filter(Boolean))];
-    delete handEdits[keyOf(chord)];
+    const pattern=toPattern(chord,edit.rows), key=keyOf(chord);
+    const techs=edit.rows.filter(r=>TECH_NAMES[r.tech]).map(r=>({startTick:r.startTick,string:r.string,midi:r.midi,tech:r.tech}));
+    delete handEdits[key];
+    delete keptTech[key];
     if (chord.asPlayed) {
       chord.asPlayed=false;
       hostProgression.noteEvents=(hostProgression.noteEvents||[]).filter(n=>n.chordId!==chord.id);
     }
     pendingPattern[chord.id]=pattern;
+    const {landed,missed}=placeTech(partRows().filter(r=>r.cid===chord.id),techs);
+    if (landed.length) keptTech[key]={sig:techSig(chord),techs:landed};
     renderPart();
     freshHistory();
-    sendReport='Sent to pattern'+(kept.length ? '. Kept in tab: '+kept.join(', ') : '');
+    const names=list=>[...new Set(list.map(t=>TECH_NAMES[t.tech]))], kept=names(landed), lost=names(missed);
+    sendReport='Sent to pattern'+(kept.length ? '. Kept in tab: '+kept.join(', ') : '')+(lost.length ? '. Not kept: '+lost.join(', ') : '');
     showSend();
-    return {pattern,kept};
+    return {pattern,kept,lost};
   }
   // Chord-part notes play exactly as rendered: no Tablature swing or humanize on top of the pattern's.
   const hostExact=ev=>!!hostProgression && ev?.trackId===CHORD_TRACK;
@@ -525,7 +556,7 @@
       const native=deepClone(serializeProjectState());
       delete native.savedAt;
       native.exchangeMeta.extensions={...native.exchangeMeta.extensions,harmonia:{hostShared:hostProgression?deepClone(hostProgression):null}};
-      return {v:1,native,cids:hostCids.save(),handEdits:deepClone(handEdits)};
+      return {v:1,native,cids:hostCids.save(),handEdits:deepClone(handEdits),keptTech:deepClone(keptTech)};
     },
     // The shared progression with the chord part's notes linked to their chords, as Cube Dance exports it.
     // Tablature's own tracks never enter it. A hand-edited chord goes as played, with its edited notes.
@@ -576,6 +607,7 @@
         if (!tryRestoreFromJson(JSON.stringify(native))) throw Error('tab declined snapshot');
         hostProgression=shared;
         handEdits=doc.handEdits && typeof doc.handEdits==='object' ? deepClone(doc.handEdits) : {};
+        keptTech=doc.keptTech && typeof doc.keptTech==='object' ? deepClone(doc.keptTech) : {};
         pendingPattern={};
         ensureChordTrack();
         // The head's cids when the workspace passes them, else the snapshot's own.
@@ -741,5 +773,5 @@
   };
   // Test and diagnostics handle. hostAudio is declared by the bridge, after this hook.
   window.__HARMONIA_TAB__={editor,chordTrack,hostedRows,get chordPart(){return chordPart},get hostAudio(){return hostAudio},get playback(){return playback},get flags(){return hostFlags},
-    get slideFlags(){return slideFlags},stamp,stamps,sendToPattern,retarget,get handEdits(){return handEdits},get state(){return state},ownedEvents:()=>ownedEvents(state.timeSig),
+    get slideFlags(){return slideFlags},stamp,stamps,sendToPattern,retarget,get handEdits(){return handEdits},get keptTech(){return keptTech},get state(){return state},ownedEvents:()=>ownedEvents(state.timeSig),
     performanceEvents:()=>TimelineResolver.resolveProjectPerformanceEvents({scope:'entire'}).noteEvents,makeTrack,makePercussionTrack};
