@@ -18,7 +18,17 @@ try {
   await page.locator('#patterns .pstep').first().waitFor();
   const frame=()=>page.frameLocator('#editors iframe:not([hidden])');
   const tabFrame=()=>page.frames().find(f=>f.url().includes('/editors/tab.html'));
-  const to=async id=>{await page.click('#'+id);await page.waitForTimeout(1500)};
+  const show=async(page,id)=>{
+    // Editors outside the current workspace group are hidden, so switch group first.
+    const group=id==='tab'?'Compose':'Harmony';
+    if(await page.evaluate(g=>document.body.dataset.group!==g,group)) {
+      if(await page.isVisible('#workspaceMenu')) await page.click('#workspaceMenu');
+      await page.click('#group-'+group);
+      await page.waitForTimeout(1500);
+    }
+    await page.click('#'+id);
+  };
+  const to=async id=>{await show(page,id);await page.waitForTimeout(1500)};
   // The fixture: six chords built in Cube Dance.
   const cubeCount=()=>frame().locator('body').evaluate(()=>window.__CUBEDANCE_STUDIO__.buildMusicStudioExchange('performance').chords.length);
   while(await cubeCount()<6) await frame().locator('#btnAddCurrent').click();
@@ -343,7 +353,7 @@ try {
     await p.locator('#patterns .pstep').first().waitFor();
     await p.waitForTimeout(800);
     const fr=()=>p.frameLocator('#editors iframe:not([hidden])');
-    return {p,fr,tf:()=>p.frames().find(f=>f.url().includes('/editors/tab.html')),go:async id=>{await p.click('#'+id);await p.waitForTimeout(1500)}};
+    return {p,fr,tf:()=>p.frames().find(f=>f.url().includes('/editors/tab.html')),go:async id=>{await show(p,id);await p.waitForTimeout(1500)}};
   };
   const cmp=(a,b)=>{for(let i=0;i<a.length;i++) if(a[i]!==b[i]) return a[i]<b[i]?-1:1; return 0};
   const midiRows=bytes=>readMidi(bytes).map(([s,d,m,v])=>[Math.round(s*960),Math.round(d*960),m,v]).sort(cmp);

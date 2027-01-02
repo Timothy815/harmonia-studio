@@ -25,7 +25,8 @@ test('project identity survives rename, selection and editor updates',()=>{
   assert.equal(p.identity.created,initial.created);
   assert.throws(()=>p.select('tonnetz',id));
   assert.throws(()=>p.register('notation'));
-  assert.equal(H.registry.get('tab').group,'Harmony');
+  assert.equal(H.registry.get('tab').group,'Compose');
+  assert.equal(H.createProject().resume('Compose'),'tab');
   assert.equal(p.view.editor,'notation');
 });
 test('session rejects stale observations, duplicate IDs and unknown origins atomically',()=>{

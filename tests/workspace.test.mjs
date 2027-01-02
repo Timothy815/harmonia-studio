@@ -86,12 +86,13 @@ test('workspace routes actual editor messages and retains two independent transf
     assert.equal(w.document.activeElement.id,'group-Rhythm');
     await key('Escape',w.document.activeElement,false);
     assert.equal(w.document.activeElement.id,'workspaceMenu');
-    // Compose holds a single tool, so the next and previous shortcuts stay put.
+    // Compose opens on Tablature, the editor it can run, and the shortcuts cycle its two tools.
     await key('Digit1');
+    assert.equal(project.view.editor,'tab');
     await key('Digit8');
     assert.equal(project.view.editor,'notation');
     await key('Digit7');
-    assert.equal(project.view.editor,'notation');
+    assert.equal(project.view.editor,'tab');
     await key('Digit2');
     await key('Digit9');
     assert.ok(w.document.body.classList.contains('expanded'));
@@ -118,8 +119,8 @@ test('workspace routes actual editor messages and retains two independent transf
     assert.ok(!byId('tools').hidden && byId('editorMenu').hidden && byId('more').hidden);
     cube.click('#btnPlaySong');
     await click('group-Compose');
-    assert.equal(project.view.editor,'notation');
-    assert.ok(byId('cube').hidden && !byId('notation').hidden);
+    assert.equal(project.view.editor,'tab');
+    assert.ok(byId('cube').hidden && !byId('notation').hidden && !byId('tab').hidden);
     await click('notation');
     for(const group of ['Rhythm','Explore','Sound','Compose']) {
       await click('group-'+group);
@@ -162,7 +163,7 @@ test('workspace routes actual editor messages and retains two independent transf
       const record=project.read(project.view.documentId);
       assert.equal(record.origin.relationship,'independent');
       assert.equal(record.origin.documentId,sourceId);
-      assert.equal(project.documents().filter(d=>d.app!=='fifths').length,i+2);
+      assert.equal(project.documents().filter(d=>!['fifths','tab'].includes(d.app)).length,i+2);
       const dest=await frames[i+1];
       dest.click('[data-td-shift="12"]');
       dest.click('#playSongBtn');
@@ -180,7 +181,7 @@ test('workspace routes actual editor messages and retains two independent transf
     byId('documents').dispatchEvent(new w.Event('change'));
     await settle();
     assert.equal(editors.querySelectorAll('iframe:not([hidden])').length,1);
-    assert.ok(!editors.querySelectorAll('iframe:not([src*="fifths.html"])')[1].hidden);
+    assert.ok(!editors.querySelectorAll('iframe[src*="tonnetz.html"]')[0].hidden);
     const first=await frames[1];
     assert.equal(first.w.TonnetzFileExchange.buildMusicStudioExchange().noteEvents[0].midi,72);
     assert.deepEqual(errors,[]);
