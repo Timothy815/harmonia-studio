@@ -127,7 +127,7 @@
       },
       setMeter({meter,lengths}) {
         if (!Array.isArray(meter) || meter.length!==2 || !meter.every(n=>Number.isInteger(n) && n>0) ||
-            (lengths!==null && !(Array.isArray(lengths) && lengths.every(l=>l && typeof l.id==='string' && Number.isInteger(l.beats) && l.beats>0))))
+            (lengths!==null && !(Array.isArray(lengths) && lengths.every(l=>l && typeof l.id==='string' && Number.isInteger(l.beats*2) && l.beats>0))))
           throw Error('Invalid meter');
         // Adapters without meter support yet keep their own lengths.
         hostMeter=[meter[0],meter[1]];

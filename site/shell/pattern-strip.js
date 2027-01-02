@@ -10,7 +10,7 @@
   const BARS = [[0.5, '½'], [1, '1'], [2, '2'], [4, '4']];
   const ACCENT = ['soft', 'normal', 'accent'];
 
-  function mount(root, {store, call, getMeter = () => store.meter, onMeter, metronome = {click: false, count: false}, onMetronome, onDock}) {
+  function mount(root, {store, call, getMeter = () => store.meter, onMeter, onLength, metronome = {click: false, count: false}, onMetronome, onDock}) {
     const doc = root.ownerDocument;
     const el = (tag, attrs, ...kids) => {
       const n = doc.createElement(tag);
@@ -202,7 +202,11 @@
       });
       if (onMeter) row1.append(...chip(METERS, getMeter().join('/'), v => onMeter(v.split('/').map(Number)), 'Time signature'));
       row1.append(...chip(SUBDIV, e.pattern.subdiv, v => resize({subdiv: v}), 'Subdivision'),
-        ...chip(BARS, e.pattern.bars, v => resize({bars: Number(v)}), 'Length in bars'));
+        ...(onLength
+          // The chord's own length; its pattern repeats or stops to fill it and keeps its name.
+          ? chip(BARS, (chords[idx]?.durationTicks || 0) / (H.patterns.PPQ * H.patterns.beatsPerBar(getMeter())),
+            v => onLength(selected, Number(v)), 'Length in bars')
+          : chip(BARS, e.pattern.bars, v => resize({bars: Number(v)}), 'Length in bars')));
       const copy = button('Copy'), paste = button('Paste'), all = button('Apply All'), play = button('Play chord');
       copy.onclick = () => store.copy(selected);
       paste.onclick = () => { if (!entry()?.asPlayed) { store.paste(selected); render(); } };
@@ -259,7 +263,7 @@
     }
     let sig = '';
     function refresh(list) {
-      const next = JSON.stringify([list.map(c => [c.id, c.symbol]), store.swing, getMeter(), store.library(),
+      const next = JSON.stringify([list.map(c => [c.id, c.symbol, c.durationTicks]), store.swing, getMeter(), store.library(),
         list.map(c => store.entry(c.id))]);
       if (next === sig && chords.length === list.length) return;
       sig = next;

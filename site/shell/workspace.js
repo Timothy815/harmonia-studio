@@ -102,12 +102,23 @@
     strip.refresh(await rekey(channel,null));
   }
   Harmonia.applyMeter=applyMeter;
+  // A chord's length from the drawer's Bars chips, in the piece's meter; the chords after it move along.
+  async function applyLength(id,bars) {
+    const channel=active;
+    if(!synced(channel)) return;
+    await channel.call('stop');
+    const meter=patternStore.meter;
+    await channel.call('setMeter',{meter,lengths:[{id,beats:bars*Harmonia.patterns.beatsPerBar(meter)}]});
+    patternStore.lengthEdited(id);
+    strip.refresh(await rekey(channel,null));
+  }
   // The click and beat counter are per-browser preferences, off until turned on.
   const metronome={click:false,count:false};
   try {metronome.click=localStorage.getItem('harmonia.click')==='1';metronome.count=localStorage.getItem('harmonia.count')==='1'} catch {}
   const sendClick=async channel=>{try {await channel.call('setClick',{...metronome})} catch {}};
   const strip=Harmonia.patternStrip.mount($('patterns'),{store:patternStore,call:(op,payload)=>active.call(op,payload),
     onMeter:meter=>applyMeter(meter).catch(e=>status('Stopped · '+e.message)),
+    onLength:(id,bars)=>applyLength(id,bars).catch(e=>status('Stopped · '+e.message)),
     onDock:open=>active.call('dock',{open}).then(reserveDrawer,e=>status(e.message)),
     metronome, onMetronome:next=>{
       Object.assign(metronome,next);
