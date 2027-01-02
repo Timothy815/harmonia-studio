@@ -63,6 +63,22 @@ test('as played chords are locked and excluded from byChord', () => {
   assert.deepEqual(Object.keys(s.byChord()), ['a']);
 });
 
+test('a chord becoming as played locks; one sent back with a pattern takes it', () => {
+  const s = PS.create({});
+  s.reconcile([ch('a', 0)]);
+  s.reconcile([ch('a', 0, {asPlayed: true})]);
+  assert.equal(s.entry('a').asPlayed, true);
+  assert.equal(s.entry('a').locked, true);
+  s.reconcile([ch('a', 0)]);
+  assert.equal(s.entry('a').asPlayed, true, 'no pattern, still as played');
+  const pattern = {...P.preset('h-drive8'), presetId: null, name: 'From tab'};
+  s.reconcile([ch('a', 0, {pattern})]);
+  assert.equal(s.entry('a').asPlayed, false);
+  assert.equal(s.entry('a').locked, false);
+  assert.deepEqual(J(s.entry('a').pattern.steps), J(pattern.steps));
+  assert.deepEqual(Object.keys(s.byChord()), ['a']);
+});
+
 test('painting locks, choosing a preset does not', () => {
   const s = PS.create({});
   s.reconcile([ch('a', 0, {asPlayed: true})]);

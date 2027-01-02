@@ -25,7 +25,11 @@
         let prev = null;
         current = new Set(chords.map(c => c.id));
         chords.forEach(c => {
-          if (!entries.has(c.id)) entries.set(c.id, fresh(c, prev));
+          const e = entries.get(c.id);
+          if (!e) entries.set(c.id, fresh(c, prev));
+          // A chord an editor now plays as written is locked; one it sends back brings its pattern.
+          else if (c.asPlayed && !e.asPlayed) Object.assign(e, {asPlayed: true, locked: true});
+          else if (!c.asPlayed && c.pattern && e.asPlayed) { Object.assign(e, {pattern: conform(c.pattern, meter), asPlayed: false, locked: false}); delete e.orig; }
           prev = entries.get(c.id);
           // The first length an editor reports after a meter change is the one it set (Circle of Fifths keeps bars, not beats).
           if (prev.orig && prev.setTicks === undefined && c.durationTicks != null) prev.setTicks = c.durationTicks;

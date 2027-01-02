@@ -415,9 +415,12 @@ try {
     await p.waitForTimeout(500);
     if (midiButton) {
       // Cube's rendered performance MIDI is what it plays; its progression MIDI is block chords by design.
-      await fr().locator('#selMidiMode').evaluate(el=>{el.value='performance';});
+      await fr().locator('#selMidiMode').evaluate(el=>{el.value='performance';el.dispatchEvent(new Event('change',{bubbles:true}));});
       const own=midiRows(await download(p,fr(),midiButton));
-      for (const i of [0,2,3]) assert.deepEqual(inSpan(own,i),inSpan(rowsBefore,i),app+': its own MIDI plays chord '+i+' as written');
+      for (const i of [0,2,3]) {
+        assert.ok(inSpan(own,i).length,app+': its own MIDI sounds chord '+i);
+        assert.deepEqual(inSpan(own,i),inSpan(rowsBefore,i),app+': its own MIDI plays chord '+i+' as written');
+      }
     }
     await go('tab');
     assert.equal((await p.evaluate(()=>Harmonia.sync.head())).origin,app,app+' published its edit');
@@ -429,12 +432,122 @@ try {
       const was=before[i], now=after.find(s=>s.cid===was.cid);
       assert.ok(now,app+': chord '+i+' is still written in Tablature');
       assert.deepEqual([now.startTick,now.durationTicks,now.midis],[was.startTick,was.durationTicks,was.midis],app+': chord '+i+' keeps its notes');
+      assert.ok(inSpan(rowsAfter,i).length,app+': chord '+i+' sounds');
       assert.deepEqual(inSpan(rowsAfter,i),inSpan(rowsBefore,i),app+': chord '+i+' sounds as written');
       for(let k=0;k<40&&!await p.evaluate(id=>!!Harmonia.patternStore.entry(id),ids[i]);k++) await p.waitForTimeout(250);
       const e=await p.evaluate(id=>Harmonia.patternStore.entry(id),ids[i]);
       assert.equal(e.asPlayed,true,app+': the drawer still shows chord '+i+' as played');
       assert.equal(e.locked,true,app+': chord '+i+' stays locked');
     }
+    await p.close();
+  }
+
+  // hand-edited bar plays note for note in Cube
+  {
+    const {p,fr,tf,go}=await fresh();
+    const cubeOff=()=>fr().locator('body').evaluate(()=>{
+      for (const [id,v] of [['selPedalBass','off'],['selMelody','off'],['selMidiMode','performance']]) {
+        const el=document.getElementById(id); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+    });
+    await cubeOff();
+    await p.waitForTimeout(800);
+    await go('tab');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    const three=await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.chords()[2]);
+    const span=[three.startTick,three.startTick+three.durationTicks];
+    const inSpan=rows=>rows.filter(r=>r[0]>=span[0] && r[0]<span[1]);
+    const part=()=>tf().evaluate(id=>window.__HARMONIA_TAB__.chordPart.filter(r=>r.cid===id).map(r=>({...r})),three.id);
+    const entry=async(id,ok)=>{
+      for (let i=0;i<40&&!await p.evaluate(({id,ok})=>{const e=Harmonia.patternStore.entry(id);return !!e && (ok==='played'?e.asPlayed:!e.asPlayed)},{id,ok});i++) await p.waitForTimeout(250);
+      return p.evaluate(id=>Harmonia.patternStore.entry(id),id);
+    };
+    await tab.locator('[data-tr-sel="0"]').click();
+    const cell=s=>tab.locator(`.tab-cell[data-m="1"][data-b="0"][data-s="${s}"]`);
+    // The B string's G sharp moves to the high E string, with a hammer-on.
+    await cell(1).click(); await p.keyboard.press('Backspace');
+    await cell(0).click(); await p.keyboard.press('4');
+    await p.waitForTimeout(300);
+    await tab.locator('#modifierBtnsRow [data-tech="h"]').click();
+    await p.waitForTimeout(500);
+    const edited=await part();
+    assert.ok(edited.some(r=>r.midi===68 && r.string===1),'the moved note plays on the high E string');
+    assert.ok(!edited.some(r=>r.string===2),'nothing plays on the B string');
+    assert.equal(await tab.locator('.hand-mark').first().textContent(),'Edited in tab','the edited chord is marked');
+    const tabRows=midiRows(await download(p,tab));
+    assert.ok(inSpan(tabRows).length,'Tablature sounds chord 3');
+    await go('cube');
+    await cubeOff();
+    await p.waitForTimeout(500);
+    const cube=midiRows(await download(p,fr(),'#btnExportMidi'));
+    assert.ok(inSpan(cube).length,'Cube sounds chord 3');
+    assert.deepEqual(inSpan(cube),inSpan(tabRows),'Cube plays the hand-edited chord note for note');
+    const e=await entry(three.id,'played');
+    assert.equal(e.asPlayed,true,'the drawer shows the hand-edited chord as played');
+    assert.equal(e.locked,true,'a hand-edited chord is locked');
+    const ids=await p.evaluate(()=>Harmonia.sync.head().mse.chords.map(c=>c.id));
+    await p.evaluate(id=>{const S=Harmonia.patternStore;S.setPattern(id,Harmonia.patterns.preset('campfire'));S.applyAll(id)},ids[0]);
+    await p.waitForTimeout(1500);
+    assert.equal((await p.evaluate(id=>Harmonia.patternStore.entry(id),three.id)).asPlayed,true,'Apply All leaves the hand-edited chord as played');
+    const applied=midiRows(await download(p,fr(),'#btnExportMidi'));
+    assert.deepEqual(inSpan(applied),inSpan(tabRows),'Apply All leaves the hand-edited chord unchanged');
+
+    // chord change keeps hand-edit rhythm
+    const onsets=rows=>[...new Set(rows.map(r=>r.startTick))].sort((a,b)=>a-b);
+    await go('tonnetz');
+    await fr().locator('.prog-pill').nth(2).dispatchEvent('click');
+    await fr().locator('#scopeChordBtn').dispatchEvent('click');
+    await fr().locator('[data-td-op="R"]').dispatchEvent('click');
+    await p.waitForTimeout(500);
+    await go('tab');
+    const now=await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.chords()[2]);
+    assert.notDeepEqual(now.midi,three.midi,'Tonnetz changed chord 3');
+    const moved=await tf().evaluate(id=>window.__HARMONIA_TAB__.chordPart.filter(r=>r.cid===id).map(r=>({...r})),now.id);
+    assert.deepEqual(onsets(moved),onsets(edited),'the hand edit keeps its onsets');
+    const pcs=new Set(now.midi.map(m=>m%12));
+    for (const r of moved) assert.ok(pcs.has(r.midi%12) || r.flag==='Not in new chord','each note takes the new chord or is marked');
+    if (moved.some(r=>r.flag)) assert.ok(await tab.locator('.hand-unmatched').count()>0,'an unmatched note is marked in the tab');
+    assert.ok(moved.some(r=>r.tech==='h'),'the hammer-on stays');
+    assert.equal(await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.chords()[2].asPlayed),true,'the retargeted edit still plays as edited');
+
+    // Send to pattern returns it to a pattern
+    await tab.locator('[data-tr-sel="0"]').click();
+    await cell(0).click();
+    await tab.locator('#sendPatternBtn').click();
+    assert.ok((await tab.locator('#sendPatternReport').textContent()).includes('Kept in tab: hammer-on'),'the report names the technique kept in the tab');
+    const back=await entry(now.id,'pattern');
+    assert.equal(back.asPlayed,false,'the drawer shows the chord with a pattern');
+    assert.equal(back.locked,false,'a chord sent to pattern is not locked');
+    assert.ok(back.pattern.steps.some(s=>s!=='-' && s!=='.'),'the pattern plays');
+    assert.equal(await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.chords()[2].asPlayed),false,'Tablature plays it from the pattern');
+    await p.close();
+  }
+
+  // an edit to a stamped chord is kept, published and played, and survives a redraw
+  {
+    const {p,fr,tf,go}=await fresh();
+    await fr().locator('#btnClearSec').click();
+    await p.waitForTimeout(500);
+    await go('tab');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    await writeChords(p,tab,tf);
+    // C's B string, fret 1 to fret 3, on its first strum only.
+    await tab.locator('.tab-cell[data-m="0"][data-b="0"][data-s="1"]').click();
+    await p.keyboard.press('3');
+    await p.waitForTimeout(500);
+    const at=(rows,t,m)=>rows.some(r=>r[0]===t && r[2]===m);
+    const check=(rows,who)=>{
+      assert.ok(at(rows,0,62) && !at(rows,0,60),who+' plays the edited note');
+      assert.ok(at(rows,1920,60),who+' keeps the unedited strum');
+    };
+    check(midiRows(await download(p,tab)),'Tablature');
+    await go('tonnetz');
+    await fr().locator('#pedalBassSelect').selectOption('none');
+    await p.waitForTimeout(500);
+    check(midiRows(await download(p,fr())),'Tonnetz');
+    assert.ok((await p.evaluate(()=>Harmonia.sync.head().mse.noteEvents.map(n=>[n.startTick,n.midi]))).some(([t,m])=>t===0 && m===62),'the head carries the edit');
+    await go('tab');
+    check(midiRows(await download(p,tab)),'Tablature after a redraw');
     await p.close();
   }
 
