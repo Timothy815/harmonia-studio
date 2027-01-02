@@ -91,7 +91,8 @@
       const text=native ? (snapshot && typeof snapshot==='object' && ids && cids ? {...snapshot,hostCids:cids} : snapshot) : progression(current.mse);
       // An older snapshot brings back the editor's own tracks, with its own cids, so the progression that follows
       // moves them as it would have live.
-      const older=!native && owned.includes(app) && current.natives[app]?.snapshot;
+      // One whose snapshot is null had none in the file it came from, so it starts blank.
+      const kept=!native && owned.includes(app) && current.natives[app], older=kept && (kept.snapshot===null ? {blank:true} : kept.snapshot);
       if(older) await call('importHarmony',{text:JSON.stringify(older)});
       await call('importHarmony',{text:JSON.stringify(text)});
       await after?.(current);
@@ -114,6 +115,8 @@
     async function adopt(mse,app,call,after,natives={}) {
       const kept=Object.entries(natives && typeof natives==='object' ? natives : {})
         .filter(([,n])=>n && typeof n==='object' && n.snapshot!=null).map(([id,n])=>[id,{revision:0,snapshot:structuredClone(n.snapshot)}]);
+      // An owned editor the file has no snapshot for drops the tracks of the song before.
+      for(const id of owned) if(!kept.some(([k])=>k===id)) kept.push([id,{revision:0,snapshot:null}]);
       publish({origin:'file',mse:stamp(mse),digest:digest(mse),natives:Object.fromEntries(kept)});
       return enter(app,call,after);
     }

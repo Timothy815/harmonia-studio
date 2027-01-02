@@ -627,6 +627,18 @@
         freshHistory();
         return;
       }
+      // A head with no Tablature snapshot leaves it only its chord track; the progression follows.
+      if (doc?.blank===true) {
+        ensureChordTrack();
+        const meta=ensureExchangeMeta();
+        state.tracks=state.tracks.filter(t=>t.id===CHORD_TRACK);
+        meta.performanceEvents=(meta.performanceEvents||[]).filter(e=>e.trackId===CHORD_TRACK);
+        meta.unresolvedNotes=(meta.unresolvedNotes||[]).filter(e=>e.trackId===CHORD_TRACK);
+        handEdits={}; keptTech={}; pendingPattern={};
+        state.activeTrackIdx=0;
+        clampSelection();
+        return;
+      }
       // Tablature's own tracks and their exact notes survive a new progression, read before it arrives.
       const meta=ensureExchangeMeta(), fromTs=state.timeSig, before=ownedEvents(fromTs), oldChords=slideChords(hostProgression);
       const owned=state.tracks.filter(t=>t.id!==CHORD_TRACK);

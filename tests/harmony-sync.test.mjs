@@ -352,6 +352,16 @@ test('an owned editor with no head publishes an empty progression once, its snap
   assert.equal(sync.head().natives.tab.revision,1);
 });
 
+test('a file with no snapshot for an owned editor leaves it blank before the progression',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor(mse([60]));
+  await sync.adopt(mse([62]),'tab',tab.call);
+  assert.deepEqual(tab.imports[0],{blank:true});
+  assert.equal(tab.imports[1].chords[0].resolvedMidiNotes[0],62);
+  const again=editor(mse([60]));
+  await sync.adopt(mse([64]),'tab',again.call,null,{tab:{revision:3,snapshot:{native:true}}});
+  assert.deepEqual(again.imports[0],{native:true},'a file\'s own snapshot still comes first');
+});
+
 test('an as-played chord keeps its notes through the progression',()=>{
   const doc=mse([60,62]);
   doc.chords[0]={...doc.chords[0],asPlayed:true,noteEventIds:[doc.noteEvents[0].id]};

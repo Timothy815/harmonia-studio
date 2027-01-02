@@ -825,6 +825,25 @@ try {
     await q.p.close();
   }
 
+  // a file without Tablature's tracks leaves Tablature only its chord track
+  {
+    const {p,tf,go}=await fresh();
+    const path=await saveShared(p);
+    assert.equal(JSON.parse(readFileSync(path,'utf8')).head.natives.tab,undefined,'the file has no Tablature snapshot');
+    await go('tab');
+    await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, tr=t.makeTrack('lead_m2','Lead','guitar','electric');
+      t.state.tracks.push(tr);
+      tr.measures[0].beats[2].notes[0]={fret:7,tech:'',ghost:false};
+    });
+    await go('cube');
+    await openShared(p,path);
+    await go('tab');
+    assert.deepEqual(await trackIds(tf),['harmonia-chords'],'only the chord track');
+    assert.ok((await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.chords().length))>0,'the file\'s chords arrive');
+    await p.close();
+  }
+
   // an as-played chord keeps its strings and techniques through an edit elsewhere
   {
     const {p,fr,tf,go}=await fresh();
