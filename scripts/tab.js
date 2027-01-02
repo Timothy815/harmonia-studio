@@ -413,8 +413,8 @@
     const toTs=state.timeSig, barTicks=TimelineResolver.measureTicksMse(toTs);
     const {notes,flags}=Harmonia.tabSlide.apply(oldChords,newChords,before,{barTicks});
     const meta=ensureExchangeMeta(), out=[];
-    const flag=(reason,e,startTick)=>out.push({reason,trackId:e.trackId,id:e.id,startTick});
-    for (const f of flags) flag(f.reason,{trackId:notes[f.index].trackId,id:notes[f.index].id},f.startTick);
+    const flag=(reason,e,startTick,cid)=>out.push({reason,trackId:e.trackId,id:e.id,startTick,...(cid!==undefined ? {cid} : {})});
+    for (const f of flags) flag(f.reason,{trackId:notes[f.index].trackId,id:notes[f.index].id},f.startTick,f.cid);
     const fromCap=getMeasureCapacityTicks(fromTs), toCap=getMeasureCapacityTicks(toTs);
     const fromBar=fromCap*MSE_TICK_SCALE, toBar=toCap*MSE_TICK_SCALE;
     const byTrack=new Map();
@@ -615,6 +615,9 @@
         if (Array.isArray(cids)) hostCids.restore(cids); else hostCids.remember(hostProgression);
         syncTrackMeasureLengths();
         clampSelection();
+        // The tempo is the shared progression's, as the exchange import sets it.
+        const bpm=Number(hostProgression?.tempoMap?.[0]?.bpm);
+        if (bpm>0) state.bpm=bpm;
         syncControlsFromState();
         if (hostProgression) renderPart(); else renderAll();
         freshHistory();
@@ -660,13 +663,17 @@
       for (const id of Object.keys(pendingPattern)) if (hostPatterns?.byChord?.[id]) delete pendingPattern[id];
       if (hostProgression) renderPart();
     },
-    // The drawer's meter: each chord takes its new length, the chords re-lay end to end, and the
-    // owned tracks slide with them. Tablature's own time signature follows in the meter task.
+    // The shared meter. With lengths (the drawer's meter change), each chord takes its new length and the
+    // chords re-lay end to end; either way Tablature's time signature follows, its own tracks re-lay under
+    // it, a generated groove regenerates on the new bar, and undo starts fresh: undo past a meter change
+    // would draw one meter and sound another.
     setMeter(meter,lengths) {
-      if (!hostProgression) return;
+      const ts=meter.join('/'), fromTs=state.timeSig;
       captureEdits();
-      if (lengths) {
-        const before=ownedEvents(state.timeSig), oldChords=slideChords(hostProgression);
+      const moved=!!(lengths && hostProgression);
+      if (!moved && ts===fromTs) { if (hostProgression) renderPart(); return; }
+      const before=ownedEvents(fromTs), oldChords=slideChords(hostProgression);
+      if (moved) {
         const beats=new Map(lengths.map(l=>[l.id,l.beats]));
         let cursor=0;
         for (const c of sharedChords()) {
@@ -677,14 +684,21 @@
           c.startTick=cursor;
           cursor+=c.durationTicks||0;
         }
-        const ts={numerator:meter[0],denominator:meter[1]};
-        hostProgression.metadata={...hostProgression.metadata,timeSignature:ts};
-        hostProgression.timeSignatureMap=[{tick:0,...ts}];
-        if (hostProgression.metadata.timeSignatureMap) hostProgression.metadata.timeSignatureMap=[{tick:0,...ts}];
-        slideOwned(before,oldChords,slideChords(hostProgression),state.timeSig);
       }
-      renderPart();
+      if (hostProgression) {
+        const sig={numerator:meter[0],denominator:meter[1]};
+        hostProgression.metadata={...hostProgression.metadata,timeSignature:sig};
+        hostProgression.timeSignatureMap=[{tick:0,...sig}];
+        if (hostProgression.metadata.timeSignatureMap) hostProgression.metadata.timeSignatureMap=[{tick:0,...sig}];
+      }
+      state.timeSig=ts;
+      slideOwned(before,oldChords,slideChords(hostProgression),fromTs);
+      syncTrackMeasureLengths();
+      syncControlsFromState();
+      if (hostProgression) renderPart(); else renderAll();
+      freshHistory();
     },
+    markers:()=>markers(),
     audition() {},
     // Transport position is wired with the shared click in a later task.
     position:()=>({playing:false, tick:0, bpm:Number(state.bpm)||120}),
@@ -708,9 +722,39 @@
     state.activeTrackIdx=(state.activeTrackIdx||0)+1;
     syncTrackMeasureLengths();
   }
+  // Tablature pads a shorter track with empty 4/4 measures whatever the meter; under the shared meter an
+  // empty measure is re-laid as eighth rests to the bar. A measure with any note is never touched.
+  const baseSyncLengths=syncTrackMeasureLengths;
+  syncTrackMeasureLengths=function() {
+    baseSyncLengths.apply(this,arguments);
+    const cap=getMeasureCapacityTicks(state.timeSig), eighth=TICKS_PER_QUARTER/2;
+    for (const tr of state.tracks) {
+      if (tr.type==='percussion') continue;
+      for (const m of tr.measures||[]) {
+        if ((m.beats||[]).some(b=>(b.notes||[]).some(Boolean)) || m.beats.reduce((a,b)=>a+beatDurationTicks(b),0)===cap) continue;
+        m.beats=cap%eighth===0 ? Array.from({length:cap/eighth},()=>makeEmptyBeat('e',tr.strings||6))
+          : decomposeTicksToDurations(cap).map(d=>({...makeEmptyBeat(d.duration,tr.strings||6),dotted:d.dotted,triplet:d.triplet}));
+      }
+    }
+  };
   // Whatever replaces the tracks (boot's restore, a new project, a file), the chord track comes back.
   const baseRenderAll=renderAll;
-  renderAll=function() { ensureChordTrack(); captureEdits(); return baseRenderAll.apply(this,arguments); };
+  renderAll=function() {
+    ensureChordTrack();
+    captureEdits();
+    // Tablature's own time signature changed: the edits were read under the old one (the capture listener
+    // below), and the chord track is redrawn under the new one. renderPart renders all.
+    if (hostProgression && !capturing && drawnTs && state.timeSig!==drawnTs) { drawnSig=null; return renderPart(); }
+    return baseRenderAll.apply(this,arguments);
+  };
+  // Before Tablature's own time-signature controls change the meter, the chord track's edits are read
+  // under the meter they were written in.
+  const meterControl=e=>{
+    const id=e.target?.id;
+    if ((e.type==='change' && id==='timeSigSelect') || (e.type==='click' && ['meterKeepBtn','meterRedistBtn','meterRescaleBtn'].includes(id))) captureEdits();
+  };
+  document.addEventListener('change',meterControl,true);
+  document.addEventListener('click',meterControl,true);
   // Each stamp's notes are outlined on the chord track, its chord named above its first beat.
   document.head.appendChild(Object.assign(document.createElement('style'),{textContent:
     '.tab-cell.tab-stamped{outline:1px solid var(--emerald);outline-offset:1px}'+
@@ -718,7 +762,12 @@
     '#markChordBtn,#sendPatternBtn{margin-left:8px;padding:2px 8px;font-size:11px}'+
     '#sendPatternReport{margin-left:6px;font-size:11px;opacity:.85}'+
     '.hand-mark,.hand-unmatched{display:block;color:var(--amber,#d97706);font-size:10px;line-height:1.1;white-space:nowrap}'+
-    '.tab-cell.hand-unmatched{outline:1px dashed var(--amber,#d97706);outline-offset:1px}'}));
+    '.tab-cell.hand-unmatched{outline:1px dashed var(--amber,#d97706);outline-offset:1px}'+
+    // The meter and the tempo are the workspace's: set in the pattern drawer and the shared transport.
+    '#timeSigSelect,.bpm-wrap{display:none !important}'+
+    '#hostMarkers{display:flex;flex-wrap:wrap;gap:4px 10px;margin:0 0 6px;font-size:11px;line-height:1.3}'+
+    '#hostMarkers[hidden]{display:none}'+
+    '.host-marker{color:var(--amber,#d97706)}'}));
   const markBtn=Object.assign(document.createElement('button'),{id:'markChordBtn',type:'button',className:'btn',textContent:'Mark as chord',
     title:'Mark the selected beat to the end of its measure as one chord of the shared progression'});
   markBtn.addEventListener('click',markChord);
@@ -739,12 +788,94 @@
     sendOut.hidden=!sendReport;
   }
   sendBtn.addEventListener('click',()=>{ const c=selectedEdit(); if (c) sendToPattern(keyOf(c)); });
+  // What the tab cannot show, or shows differently from how it sounds, as [{cid,text}]: cid is the chord's
+  // shared id, or null outside every chord. The sound is never changed by a marker.
+  const SLIDE_TEXT={'past-chord-end':'Past the end of its chord; kept where it was','drum-trimmed':'Drum hit past the end of its chord; kept',
+    'chord-deleted':'Its chord was removed; kept where it was','off-grid':'Starts off the tab grid'};
+  const patternOf=c=>hostPatterns?.enabled && !c.asPlayed ? pendingPattern[c.id]||hostPatterns.byChord[c.id] : null;
+  function computeMarkers() {
+    if (!hostProgression) return [];
+    const out=[], seen=new Set(), chords=sharedChords();
+    const add=(cid,text)=>{ const k=cid+'|'+text; if (!seen.has(k)) { seen.add(k); out.push({cid,text}); } };
+    const containing=t=>chords.find(c=>t>=(c.startTick||0) && t<(c.startTick||0)+(c.durationTicks||0));
+    const track=state.tracks.find(t=>t.id===CHORD_TRACK);
+    if (!track) return out;
+    const capo=track.type==='bass'?0:Number(state.capo||0), lifted=getTrackTuning(track).midi.map(m=>m+capo);
+    const lowest=Math.min(...lifted), highest=Math.max(...lifted)+24;
+    chords.forEach((c,i)=>{
+      const k=keyOf(c), end=(c.startTick||0)+(c.durationTicks||0), rows=chordPart.filter(r=>r.cid===c.id);
+      // Swing delays a pattern's offbeats by less than the tab grid can write.
+      const pattern=!editOf(c) && patternOf(c), midi=sounding(c);
+      let swung=false;
+      if (pattern && midi.length && Number(hostPatterns.swing)>0) {
+        const on=sw=>Harmonia.patterns.renderChord({startTick:0,durationTicks:Math.max(1,Math.round(c.durationTicks||0)),midi},pattern,sw).map(e=>e.startTick).join();
+        swung=on(hostPatterns.swing)!==on(0);
+      }
+      if (swung) add(k,'Swing offset not shown');
+      if (hostFlags.includes(i+1)) add(k,CAPO_MARK);
+      // Onsets within an eighth of a group's first note share one beat, as drawPart writes them.
+      const groups=[];
+      for (const r of [...rows].sort((a,b)=>a.startTick-b.startTick || a.midi-b.midi)) {
+        const g=groups[groups.length-1];
+        if (g && r.startTick-g.at<120) g.rows.push(r); else groups.push({at:r.startTick,rows:[r]});
+      }
+      for (const g of groups) {
+        if (g.rows.length>6) add(k,'More than six notes; extra notes sound, not shown');
+        if (g.rows.some(r=>r.startTick!==g.at)) add(k,'Strum spread not shown');
+        if (!swung && g.at%MSE_TICK_SCALE!==0) add(k,'Starts off the tab grid');
+      }
+      if (rows.some(r=>r.startTick+r.durationTicks>end)) add(k,'Drone held across chords');
+      if (rows.some(r=>r.midi<lowest || r.midi>highest)) add(k,'Outside guitar range; sounds, not shown');
+      const edit=editOf(c);
+      if (edit) {
+        add(k,'Edited in tab');
+        if (edit.rows.some(r=>r.flag)) add(k,UNMATCHED);
+      }
+    });
+    // The owned tracks' notes that no longer fit where they were written, at the chord they were written over.
+    for (const f of slideFlags) {
+      const text=SLIDE_TEXT[f.reason];
+      if (!text) continue;
+      const c=(f.cid && chords.find(x=>keyOf(x)===f.cid)) || containing(f.startTick);
+      add(c ? keyOf(c) : null,text);
+    }
+    // Notes written on the chord track in no chord sound here only.
+    for (const r of readLoose()) { const c=containing(r.startTick); add(c ? keyOf(c) : null,'Not shared with other editors'); }
+    return out;
+  }
+  function markers() { captureEdits(); return computeMarkers(); }
+  // The markers as plain-text labels above the chord track.
+  function showMarkers(on) {
+    let box=document.getElementById('hostMarkers');
+    const wrap=document.querySelector('.grid-scroll-wrap');
+    if (!box && wrap) { box=Object.assign(document.createElement('div'),{id:'hostMarkers'}); wrap.before(box); }
+    if (!box) return;
+    const list=on ? computeMarkers() : [], chords=sharedChords();
+    box.replaceChildren(...list.map(m=>{
+      const i=m.cid===null ? -1 : chords.findIndex(c=>keyOf(c)===m.cid);
+      return Object.assign(document.createElement('span'),{className:'host-marker',textContent:(i<0 ? 'Outside chords' : 'Chord '+(i+1))+': '+m.text});
+    }));
+    box.hidden=!list.length;
+  }
+  // The chord part's feel is the drawer pattern's: on the chord track, Tablature's humanize and strum are locked.
+  const LOCKED='Set in the pattern drawer.', lockTitles=new Map();
+  function lockFeel(on) {
+    for (const id of ['humanizeBtn','beatStrumSelect']) {
+      const el=document.getElementById(id);
+      if (!el) continue;
+      if (!lockTitles.has(id)) lockTitles.set(id,el.title);
+      el.disabled=on;
+      el.title=on ? LOCKED : lockTitles.get(id);
+    }
+  }
   const baseRenderGrid=renderGrid;
   renderGrid=function() {
     baseRenderGrid();
     const track=getActiveTrack(), on=track?.id===CHORD_TRACK;
     markBtn.hidden=!on;
     showSend();
+    lockFeel(on);
+    showMarkers(on);
     if (!on) return;
     const grid=document.getElementById('measuresGrid'), beats=trackBeats(track);
     for (const c of playedChords()) {
@@ -774,4 +905,5 @@
   // Test and diagnostics handle. hostAudio is declared by the bridge, after this hook.
   window.__HARMONIA_TAB__={editor,chordTrack,hostedRows,get chordPart(){return chordPart},get hostAudio(){return hostAudio},get playback(){return playback},get flags(){return hostFlags},
     get slideFlags(){return slideFlags},stamp,stamps,sendToPattern,retarget,get handEdits(){return handEdits},get keptTech(){return keptTech},get state(){return state},ownedEvents:()=>ownedEvents(state.timeSig),
-    performanceEvents:()=>TimelineResolver.resolveProjectPerformanceEvents({scope:'entire'}).noteEvents,makeTrack,makePercussionTrack};
+    performanceEvents:()=>TimelineResolver.resolveProjectPerformanceEvents({scope:'entire'}).noteEvents,makeTrack,makePercussionTrack,
+    markers,barTicks:()=>TimelineResolver.measureTicksMse(state.timeSig),trackBeats:()=>trackBeats(chordTrack()),beatTicks:beatDurationTicks,render:()=>renderAll()};

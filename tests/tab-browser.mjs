@@ -121,6 +121,11 @@ try {
   await page.waitForTimeout(300);
   const moved=await tabChord(1);
   assert.ok(moved.flag.includes(MARK),'the chord is flagged: '+moved.flag);
+  const capoMarks=await tabFrame().evaluate(()=>{
+    const t=window.__HARMONIA_TAB__, c=[...t.editor.performance().chords].sort((a,b)=>a.startTick-b.startTick)[1];
+    return {marks:t.markers(),cid:Harmonia.chordIds.of(c)||c.id};
+  });
+  assert.ok(capoMarks.marks.some(m=>m.text===MARK && m.cid===capoMarks.cid),'markers() carries the capo marker on chord 2');
   assert.deepEqual(moved.midis,c.midis,'the chord keeps its notes');
   assert.ok(moved.frets.every(f=>f===null || f>=0),'every fret is playable above the capo');
   const strings=[40,45,50,55,59,64];
@@ -158,7 +163,7 @@ try {
     const bars=(tr.arrangement||[]).reduce((a,s)=>a+(s.bars||1)*(s.repeat||1),0);
     const chordEnd=Math.max(...t.editor.chords().map(c=>c.startTick+c.durationTicks));
     return {mode:tr.percussionSourceMode,bank:(tr.patternBank||[]).length,layers:(tr.layers||[]).length,bars,
-      region:tr.generatedRegion?{...tr.generatedRegion}:null,chordBars:Math.ceil(chordEnd/3840),
+      region:tr.generatedRegion?{...tr.generatedRegion}:null,chordBars:Math.ceil(chordEnd/t.barTicks()),barTicks:t.barTicks(),
       hits:t.ownedEvents().filter(e=>e.trackId===id).map(e=>e.startTick+'|'+e.midi)};
   },id);
   // Where the slide itself puts a track's hits, read before the chords change: each must sound there.
@@ -478,6 +483,9 @@ try {
     assert.ok(!edited.some(r=>r.string===2),'nothing plays on the B string');
     assert.ok(edited.some(r=>r.midi===53 && r.string===5),'the F plays on the A string');
     assert.equal(await tab.locator('.hand-mark').first().textContent(),'Edited in tab','the edited chord is marked');
+    const handMarks=await tf().evaluate(()=>window.__HARMONIA_TAB__.markers());
+    assert.ok(handMarks.some(m=>m.text==='Edited in tab' && m.cid),'markers() names the hand-edited chord');
+    assert.ok((await tab.locator('#hostMarkers').textContent()).includes('Edited in tab'),'the marker shows above the chord track');
     const tabRows=midiRows(await download(p,tab));
     assert.ok(inSpan(tabRows).length,'Tablature sounds chord 3');
     await go('cube');
@@ -513,6 +521,7 @@ try {
     assert.ok(moved.some(r=>r.midi===53 && r.flag==='Not in new chord'),'the F keeps its pitch and is marked');
     assert.ok(await tab.locator('.hand-unmatched').count()>0,'an unmatched note is marked in the tab');
     assert.ok((await tab.locator('body').textContent()).includes('Not in new chord'),'the mark reads Not in new chord');
+    assert.ok((await tf().evaluate(()=>window.__HARMONIA_TAB__.markers())).some(m=>m.text==='Not in new chord'),'markers() carries Not in new chord');
     assert.ok(moved.some(r=>r.tech==='h'),'the hammer-on stays');
     assert.equal(await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.chords()[2].asPlayed),true,'the retargeted edit still plays as edited');
 
@@ -575,6 +584,179 @@ try {
     await go('tab');
     await go('cube');
     assert.equal(await p.evaluate(()=>Harmonia.sync.head().mse.chords.length),6,'the head keeps its six chords');
+    await p.close();
+  }
+
+  // 3/4 in Cube is 3/4 in tab
+  {
+    const {p,fr,tf,go}=await fresh();
+    const cubeOff=()=>fr().locator('body').evaluate(()=>{
+      for (const [id,v] of [['selPedalBass','off'],['selMelody','off'],['selMidiMode','performance']]) {
+        const el=document.getElementById(id); el.value=v; el.dispatchEvent(new Event('change',{bubbles:true}));
+      }
+    });
+    await cubeOff();
+    await p.waitForTimeout(500);
+    await p.locator('#patterns .chip[title="Time signature 3/4"]').click();
+    await p.waitForTimeout(1500);
+    await cubeOff();
+    await p.waitForTimeout(500);
+    const cube=midiRows(await download(p,fr(),'#btnExportMidi'));
+    await go('tab');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    // Every measure of every track is three quarter notes long, on 2880-tick bars.
+    const layout=()=>tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__;
+      return {ts:t.state.timeSig,bar:t.barTicks(),bpm:t.state.bpm,
+        sums:t.state.tracks.filter(x=>x.type!=='percussion').map(x=>x.measures.map(m=>m.beats.reduce((a,b)=>a+t.beatTicks(b),0)))};
+    });
+    const l34=await layout();
+    assert.equal(l34.ts,'3/4','Tablature follows the shared 3/4');
+    assert.equal(l34.bar,2880,'3/4 bars are 2880 ticks');
+    for (const sums of l34.sums) assert.ok(sums.length && sums.every(s=>s===144),'each measure is 3 beats long: '+sums);
+    const head=await p.evaluate(()=>Harmonia.sync.head().mse);
+    assert.equal(Number(l34.bpm),Number(head.tempoMap?.[0]?.bpm||120),'the tempo comes from the shared progression');
+    assert.equal(await tf().evaluate(()=>getComputedStyle(document.getElementById('timeSigSelect')).display),'none','the meter control is hidden');
+    assert.equal(await tf().evaluate(()=>getComputedStyle(document.querySelector('.bpm-wrap')).display),'none','the tempo control is hidden');
+    assert.deepEqual(midiRows(await download(p,tab)),cube,'Tablature MIDI equals Cube MIDI in 3/4');
+
+    // setMeter re-lays owned tracks and regenerates a groove under the new meter, with no undo across it.
+    await tab.locator('body').evaluate(()=>{}); // keep the frame live
+    await p.locator('#patterns .chip[title="Time signature 4/4"]').click();
+    await p.waitForTimeout(1500);
+    assert.equal((await layout()).ts,'4/4','back to 4/4 from the drawer while in Tablature');
+    const drum=await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, tr=t.makePercussionTrack('Groove','rock');
+      tr.id='drums_m34';
+      t.state.tracks.push(tr);
+      const lead=t.makeTrack('lead_m34','Lead','guitar','electric');
+      t.state.tracks.push(lead);
+      lead.measures[1].beats[0].notes[0]={fret:5,tech:'',ghost:false};
+      return tr.id;
+    });
+    await p.locator('#patterns .chip[title="Time signature 3/4"]').click();
+    await p.waitForTimeout(1500);
+    const after=await layout();
+    assert.equal(after.ts,'3/4');
+    for (const sums of after.sums) assert.ok(sums.every(s=>s===144),'each re-laid measure is 3 beats long: '+sums);
+    const g=await tf().evaluate(id=>{
+      const t=window.__HARMONIA_TAB__, tr=t.state.tracks.find(x=>x.id===id);
+      const chordEnd=Math.max(...t.editor.chords().map(c=>c.startTick+c.durationTicks));
+      return {mode:tr.percussionSourceMode||'generated',bars:(tr.arrangement||[]).reduce((a,s)=>a+(s.bars||1)*(s.repeat||1),0),
+        region:tr.generatedRegion,chordBars:Math.ceil(chordEnd/2880),hits:t.ownedEvents().filter(e=>e.trackId===id).map(e=>e.startTick),
+        undo:document.getElementById('undoBtn').disabled};
+    },drum);
+    assert.equal(g.mode,'generated','the groove stays generated');
+    assert.ok(g.bars>=g.chordBars,'the groove covers the new length: '+g.bars+' of '+g.chordBars);
+    assert.ok(!g.region || g.region.endMeasure>=g.chordBars,'the groove plays to the new end');
+    assert.ok(g.hits.some(h=>h>=(g.chordBars-1)*2880),'the last 3/4 bar has hits');
+    assert.equal(g.undo,true,'a meter change is not an undoable step');
+    assert.equal(await tf().evaluate(()=>window.__HARMONIA_TAB__.performanceEvents().filter(e=>e.trackId==='lead_m34').map(e=>e.startTick)[0]>0),true,'the lead note is kept');
+
+    // Tablature's own meter change keeps a chord-track edit not yet read, then redraws under the new meter.
+    const edit=await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, track=t.chordTrack();
+      const b=track.measures[0].beats.find(x=>x.notes.some(Boolean)), s=b.notes.findIndex(Boolean);
+      b.notes[s]={...b.notes[s],fret:Number(b.notes[s].fret)+1};
+      return s;
+    });
+    await tf().evaluate(()=>{
+      const sel=document.getElementById('timeSigSelect');
+      sel.value='4/4'; sel.dispatchEvent(new Event('change',{bubbles:true}));
+      if (document.getElementById('meterChangeModal').classList.contains('open')) document.getElementById('meterKeepBtn').click();
+    });
+    await p.waitForTimeout(300);
+    const own=await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__;
+      return {ts:t.state.timeSig,edits:Object.keys(t.handEdits).length,drawnTs:t.state.timeSig,
+        sums:t.chordTrack().measures.map(m=>m.beats.reduce((a,b)=>a+t.beatTicks(b),0))};
+    });
+    assert.equal(own.ts,'4/4');
+    assert.ok(edit>=0 && own.edits>0,'the edit made before the meter change is kept');
+    assert.ok(own.sums.every(s=>s===192),'the chord track is redrawn in 4/4: '+own.sums);
+    await p.close();
+  }
+
+  // locked controls on chord track; seven-note voicing sounds and is marked; what the tab cannot show is marked
+  {
+    const {p,tf,go}=await fresh();
+    await go('tab');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    const LOCK='Set in the pattern drawer.';
+    await tab.locator('[data-tr-sel="0"]').click();
+    const lock=()=>tf().evaluate(()=>['humanizeBtn','beatStrumSelect'].map(id=>{const el=document.getElementById(id);return [el.disabled,el.title]}));
+    for (const [disabled,title] of await lock()) assert.deepEqual([disabled,title],[true,LOCK],'a chord-feel control is locked on the chord track');
+    await tf().evaluate(()=>{const t=window.__HARMONIA_TAB__;t.state.tracks.push(t.makeTrack('lead_lock','Lead','guitar','electric'));t.render()});
+    const leadIdx=await tf().evaluate(()=>window.__HARMONIA_TAB__.state.tracks.findIndex(x=>x.id==='lead_lock'));
+    await tab.locator(`[data-tr-sel="${leadIdx}"]`).click();
+    for (const [disabled,title] of await lock()) { assert.equal(disabled,false,'enabled on a lead track'); assert.notEqual(title,LOCK); }
+    await tab.locator('[data-tr-sel="0"]').click();
+
+    // A fixture: seven notes; one below the guitar; a strum, an off-grid onset and a drone, as played; a gap.
+    const SEVEN=[40,47,52,55,59,64,67];
+    const fixture=short=>tf().evaluate(({SEVEN,short})=>{
+      const t=window.__HARMONIA_TAB__, mse=t.editor.performance(), base=mse.chords[0];
+      const mk=(id,startTick,durationTicks,midis,extra={})=>{const {noteEventIds,derivedFromNoteEventIds,...c}=base;
+        return {...c,id,startTick,durationTicks,resolvedMidiNotes:midis,symbol:'',extensions:{},asPlayed:false,...extra}};
+      const ne=(chordId,startTick,durationTicks,midi,i)=>({id:'fx_'+chordId+'_'+i,trackId:base.trackId,chordId,startTick,durationTicks,midi,velocity:90,channel:0,role:'performance'});
+      mse.chords=[mk('x1',0,short?960:3840,SEVEN),mk('x2',3840,3840,[30,43,47]),mk('x3',7680,3840,[48,52,55,60],{asPlayed:true}),mk('x4',11520,1920,[48],{asPlayed:true})];
+      mse.noteEvents=[...[48,52,55,60].map((m,i)=>ne('x3',7680+i*10,960,m,i)),ne('x3',7680+1930,480,60,9),ne('x4',11520,2880,48,0)];
+      t.editor.load(JSON.stringify(mse));
+      return mse.chords.map(c=>Harmonia.chordIds.of(c)||c.id);
+    },{SEVEN,short});
+    const cids=await fixture(false);
+    const rows=midiRows(await download(p,tab));
+    assert.deepEqual([...new Set(rows.filter(r=>r[0]<3840).map(r=>r[2]))].sort((a,b)=>a-b),SEVEN,'the seven-note chord sounds all seven');
+    assert.ok(rows.some(r=>r[2]===30),'the note below the guitar sounds');
+    // A note written on the chord track in the gap after the last chord.
+    await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, b=t.trackBeats().find(x=>x.startTick>=13440); if(!b) throw Error(JSON.stringify([t.state.timeSig,t.trackBeats().map(x=>x.startTick),t.editor.chords().map(c=>[c.id,c.startTick,c.durationTicks])]));
+      b.beat.notes[0]={fret:3,tech:'',ghost:false};
+      t.render();
+    });
+    const marks=await tf().evaluate(()=>window.__HARMONIA_TAB__.markers());
+    const has=(cid,text)=>assert.ok(marks.some(m=>m.cid===cid && m.text===text),text+' on '+cid+': '+JSON.stringify(marks));
+    has(cids[0],'More than six notes; extra notes sound, not shown');
+    has(cids[1],'Outside guitar range; sounds, not shown');
+    has(cids[2],'Strum spread not shown');
+    has(cids[2],'Starts off the tab grid');
+    has(cids[3],'Drone held across chords');
+    has(null,'Not shared with other editors');
+    const shown=await tab.locator('#hostMarkers').textContent();
+    for (const text of ['More than six notes; extra notes sound, not shown','Drone held across chords','Not shared with other editors'])
+      assert.ok(shown.includes(text),'the marker shows above the chord track: '+text);
+    assert.equal(await tab.locator('#hostMarkers .host-marker').count(),marks.length,'one label per marker');
+    // A slide flag: a lead note 1920 ticks into chord 1, which is cut to 960.
+    await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, tr=t.makeTrack('lead_fx','Lead','guitar','electric');
+      t.state.tracks.push(tr);
+      tr.measures[0].beats[4].notes[0]={fret:5,tech:'',ghost:false};
+    });
+    await fixture(true);
+    const slid=await tf().evaluate(()=>({flags:window.__HARMONIA_TAB__.slideFlags,marks:window.__HARMONIA_TAB__.markers()}));
+    assert.ok(slid.flags.some(f=>f.reason==='past-chord-end'),'the lead note is flagged');
+    assert.ok(slid.marks.some(m=>m.cid===cids[0] && m.text==='Past the end of its chord; kept where it was'),'markers() names the slide flag: '+JSON.stringify(slid.marks));
+    await tab.locator(`[data-tr-sel="${await tf().evaluate(()=>window.__HARMONIA_TAB__.state.tracks.findIndex(x=>x.id==='lead_fx'))}"]`).click();
+    assert.equal(await tab.locator('#hostMarkers').isVisible(),false,'markers show only over the chord track');
+    await p.close();
+  }
+
+  // swing offsets are marked
+  {
+    const {p,tf,go}=await fresh();
+    await go('tab');
+    const ids=await p.evaluate(()=>Harmonia.sync.head().mse.chords.map(c=>c.id));
+    await p.evaluate(id=>{const S=Harmonia.patternStore;S.setPattern(id,Harmonia.patterns.preset('travis'));S.applyAll(id);S.swing=60},ids[0]);
+    await p.waitForTimeout(1500);
+    const res=await tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__;
+      return {marks:t.markers(),cids:t.editor.performance().chords.map(c=>Harmonia.chordIds.of(c)||c.id)};
+    });
+    assert.ok(res.cids.length>0,'chords to swing: '+ids.length);
+    for (const cid of res.cids) assert.ok(res.marks.some(m=>m.cid===cid && m.text==='Swing offset not shown'),'chord '+cid+' is marked swung: '+JSON.stringify(res.marks));
+    await p.evaluate(()=>{Harmonia.patternStore.swing=0});
+    await p.waitForTimeout(1500);
+    assert.ok(!(await tf().evaluate(()=>window.__HARMONIA_TAB__.markers())).some(m=>m.text==='Swing offset not shown'),'no swing, no swing marker');
     await p.close();
   }
 
