@@ -621,7 +621,6 @@ try {
     assert.deepEqual(midiRows(await download(p,tab)),cube,'Tablature MIDI equals Cube MIDI in 3/4');
 
     // setMeter re-lays owned tracks and regenerates a groove under the new meter, with no undo across it.
-    await tab.locator('body').evaluate(()=>{}); // keep the frame live
     await p.locator('#patterns .chip[title="Time signature 4/4"]').click();
     await p.waitForTimeout(1500);
     assert.equal((await layout()).ts,'4/4','back to 4/4 from the drawer while in Tablature');
@@ -653,7 +652,7 @@ try {
     assert.equal(g.undo,true,'a meter change is not an undoable step');
     assert.equal(await tf().evaluate(()=>window.__HARMONIA_TAB__.performanceEvents().filter(e=>e.trackId==='lead_m34').map(e=>e.startTick)[0]>0),true,'the lead note is kept');
 
-    // Tablature's own meter change keeps a chord-track edit not yet read, then redraws under the new meter.
+    // Tablature's own meter change keeps a chord-track edit not yet read, and the shared 3/4 wins.
     const edit=await tf().evaluate(()=>{
       const t=window.__HARMONIA_TAB__, track=t.chordTrack();
       const b=track.measures[0].beats.find(x=>x.notes.some(Boolean)), s=b.notes.findIndex(Boolean);
@@ -668,12 +667,25 @@ try {
     await p.waitForTimeout(300);
     const own=await tf().evaluate(()=>{
       const t=window.__HARMONIA_TAB__;
-      return {ts:t.state.timeSig,edits:Object.keys(t.handEdits).length,drawnTs:t.state.timeSig,
-        sums:t.chordTrack().measures.map(m=>m.beats.reduce((a,b)=>a+t.beatTicks(b),0))};
+      return {ts:t.state.timeSig,edits:Object.keys(t.handEdits).length,
+        sums:t.state.tracks.filter(x=>x.type!=='percussion').map(x=>x.measures.map(m=>m.beats.reduce((a,b)=>a+t.beatTicks(b),0)))};
     });
-    assert.equal(own.ts,'4/4');
+    assert.equal(own.ts,'3/4','the shared 3/4 wins over Tablature\'s own meter change');
     assert.ok(edit>=0 && own.edits>0,'the edit made before the meter change is kept');
-    assert.ok(own.sums.every(s=>s===192),'the chord track is redrawn in 4/4: '+own.sums);
+    for (const sums of own.sums) assert.ok(sums.every(s=>s===144),'bars stay 3 beats long: '+sums);
+
+    // A preset sets its own meter and tempo; the shared 3/4 and tempo win, and the chord track is unchanged.
+    const chordRows=()=>tf().evaluate(()=>{
+      const t=window.__HARMONIA_TAB__, id=t.chordTrack().id;
+      return t.performanceEvents().filter(e=>e.trackId===id).map(e=>[e.startTick,e.midi,e.durationTicks]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    });
+    const beforePreset=await chordRows(), sharedBpm=Number(head.tempoMap?.[0]?.bpm||120);
+    await tab.locator('#presetSelect').selectOption('smoke');
+    if (await tab.locator('#presetConfirmModal.open').count()) await tab.locator('#presetProceedBtn').click();
+    await p.waitForTimeout(300);
+    const preset=await tf().evaluate(()=>({ts:window.__HARMONIA_TAB__.state.timeSig,bpm:Number(window.__HARMONIA_TAB__.state.bpm)}));
+    assert.deepEqual(preset,{ts:'3/4',bpm:sharedBpm},'a preset keeps the shared meter and tempo');
+    assert.deepEqual(await chordRows(),beforePreset,'a preset leaves the chord track as it was');
     await p.close();
   }
 
@@ -710,10 +722,12 @@ try {
     assert.ok(rows.some(r=>r[2]===30),'the note below the guitar sounds');
     // A note written on the chord track in the gap after the last chord.
     await tf().evaluate(()=>{
-      const t=window.__HARMONIA_TAB__, b=t.trackBeats().find(x=>x.startTick>=13440); if(!b) throw Error(JSON.stringify([t.state.timeSig,t.trackBeats().map(x=>x.startTick),t.editor.chords().map(c=>[c.id,c.startTick,c.durationTicks])]));
+      const t=window.__HARMONIA_TAB__, b=t.trackBeats().find(x=>x.startTick>=13440);
+      if (!b) return false;
       b.beat.notes[0]={fret:3,tech:'',ghost:false};
       t.render();
-    });
+      return true;
+    }).then(b=>assert.ok(b,'a beat in the gap after the last chord'));
     const marks=await tf().evaluate(()=>window.__HARMONIA_TAB__.markers());
     const has=(cid,text)=>assert.ok(marks.some(m=>m.cid===cid && m.text===text),text+' on '+cid+': '+JSON.stringify(marks));
     has(cids[0],'More than six notes; extra notes sound, not shown');

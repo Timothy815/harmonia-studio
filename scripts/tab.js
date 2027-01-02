@@ -171,7 +171,7 @@
   // The written picture of the chord part, on the 48-per-quarter tab grid (20 ticks per step), with the
   // notes written on the chord track outside any chord (loose) kept where they are. written: the measures as
   // the user wrote them, kept wherever no chord is drawn from a pattern.
-  // Onsets within an eighth of a group's first note (a strum's spread) share one beat. Display only.
+  // Onsets within 120 ticks (a 32nd at 960 PPQ) of a group's first note (a strum's spread) share one beat. Display only.
   function drawPart(loose,minTicks=0,written=null) {
     if (!hostProgression) return;
     captureEdits();
@@ -731,16 +731,41 @@
     for (const tr of state.tracks) {
       if (tr.type==='percussion') continue;
       for (const m of tr.measures||[]) {
-        if ((m.beats||[]).some(b=>(b.notes||[]).some(Boolean)) || m.beats.reduce((a,b)=>a+beatDurationTicks(b),0)===cap) continue;
+        if ((m.beats||[]).some(b=>(b.notes||[]).some(Boolean)) || (m.beats||[]).reduce((a,b)=>a+beatDurationTicks(b),0)===cap) continue;
         m.beats=cap%eighth===0 ? Array.from({length:cap/eighth},()=>makeEmptyBeat('e',tr.strings||6))
           : decomposeTicksToDurations(cap).map(d=>({...makeEmptyBeat(d.duration,tr.strings||6),dotted:d.dotted,triplet:d.triplet}));
       }
     }
   };
-  // Whatever replaces the tracks (boot's restore, a new project, a file), the chord track comes back.
+  // The shared meter and tempo always win: whatever else in Tablature sets them (a preset, a drum import
+  // that adopts its file's tempo, Tablature's own meter controls), they go back to the workspace's before a
+  // redraw. sharedTs and sharedBpm are set only by load and setMeter, and not snapped while those run.
+  let sharedTs=null, sharedBpm=null, hostSetting=0;
+  for (const name of ['load','setMeter']) {
+    const base=editor[name];
+    editor[name]=function() {
+      hostSetting++;
+      try { return base.apply(this,arguments); }
+      finally { hostSetting--; if (!hostSetting) { sharedTs=state.timeSig; sharedBpm=state.bpm; } }
+    };
+  }
+  function snapShared() {
+    if (!hostProgression || hostSetting || !sharedTs) return false;
+    const moved=state.timeSig!==sharedTs || (sharedBpm!=null && state.bpm!==sharedBpm);
+    if (!moved) return false;
+    state.timeSig=sharedTs;
+    if (sharedBpm!=null) state.bpm=sharedBpm;
+    syncControlsFromState();
+    return true;
+  }
+  // Whatever replaces the tracks (boot's restore, a new project, a file, a preset), the chord track comes
+  // back, redrawn from the shared part: an empty new chord track is not read as an edit.
   const baseRenderAll=renderAll;
   renderAll=function() {
+    snapShared();
+    const had=state.tracks.some(t=>t.id===CHORD_TRACK);
     ensureChordTrack();
+    if (hostProgression && !capturing && !had) { drawnSig=null; syncTrackMeasureLengths(); return renderPart(); }
     captureEdits();
     // Tablature's own time signature changed: the edits were read under the old one (the capture listener
     // below), and the chord track is redrawn under the new one. renderPart renders all.
@@ -748,10 +773,15 @@
     return baseRenderAll.apply(this,arguments);
   };
   // Before Tablature's own time-signature controls change the meter, the chord track's edits are read
-  // under the meter they were written in.
+  // under the meter they were written in. Hosted, the shared meter wins: the change is not made.
   const meterControl=e=>{
     const id=e.target?.id;
-    if ((e.type==='change' && id==='timeSigSelect') || (e.type==='click' && ['meterKeepBtn','meterRedistBtn','meterRescaleBtn'].includes(id))) captureEdits();
+    if (!((e.type==='change' && id==='timeSigSelect') || (e.type==='click' && ['meterKeepBtn','meterRedistBtn','meterRescaleBtn'].includes(id)))) return;
+    captureEdits();
+    if (!hostProgression || !sharedTs) return;
+    e.stopImmediatePropagation();
+    document.getElementById('meterChangeModal')?.classList.remove('open');
+    if (snapShared()) renderAll(); else syncControlsFromState();
   };
   document.addEventListener('change',meterControl,true);
   document.addEventListener('click',meterControl,true);
@@ -813,7 +843,7 @@
       }
       if (swung) add(k,'Swing offset not shown');
       if (hostFlags.includes(i+1)) add(k,CAPO_MARK);
-      // Onsets within an eighth of a group's first note share one beat, as drawPart writes them.
+      // Onsets within 120 ticks (a 32nd at 960 PPQ) of a group's first note share one beat, as drawPart writes them.
       const groups=[];
       for (const r of [...rows].sort((a,b)=>a.startTick-b.startTick || a.midi-b.midi)) {
         const g=groups[groups.length-1];
