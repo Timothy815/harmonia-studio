@@ -10,9 +10,9 @@ Phase 3E made the shell the only writer. In shared mode `scripts/harmonic-contro
 
 The standalone files define behavior. A hosted editor runs with its full native UI, its own undo history and its own selection. The shell never edits music. It only moves the progression between editors when the user switches.
 
-## Harmony workspace (Cube Dance, Tonnetz, Circle of Fifths)
+## Harmony workspace (Cube Dance, Tonnetz, Circle of Fifths, Tablature)
 
-One shared progression per project, edited in any of the three editors. The shell keeps a **head**:
+One shared progression per project, edited in any of the four editors. The shell keeps a **head**:
 
 ```text
 head = { revision, origin, mse, digest, natives: { <app>: { revision, snapshot } } }
@@ -25,7 +25,22 @@ head = { revision, origin, mse, digest, natives: { <app>: { revision, snapshot }
 
 ## Compose and Rhythm workspaces
 
-Cross-workspace transfer stays an explicit **Send** that creates a new track or document in the destination through that app's own import, as in the [roadmap](INTEGRATION_ROADMAP.md). No live sync.
+Tablature is not part of this: it joins the Harmony workspace live (below). Cross-workspace transfer for the other apps stays an explicit **Send** that creates a new track or document in the destination through that app's own import, as in the [roadmap](INTEGRATION_ROADMAP.md). No live sync.
+
+## Tablature
+
+Tablature is a fourth live-linked editor (`scripts/tab.js`). Only its chord track (`harmonia-chords`) is shared.
+
+- **Chord part only.** The chord track carries the shared chords. Lead, bass and drum tracks belong to Tablature and live only in its native snapshot. They slide with their chords when another editor changes the progression, and a note that no longer fits is kept and marked.
+- **Shared capo.** The capo is shared with Circle of Fifths. A fingering arrives fret-for-fret under the current capo. A shape that lies below the capo keeps its sound, is re-fingered and is flagged.
+- **Stable chord ids.** Each chord written in Tablature carries `extensions.harmonia.cid`, so an edit elsewhere keeps its hand-written notes.
+- **As-played hand edits.** Editing a chord's notes by hand publishes the notes as played and marks the chord `Edited in tab`. Other editors play the written notes. **Send to pattern** returns the chord to its drawer pattern. If the chord changes, the hand notes are retargeted to it. A note that matches no note of the new chord is marked `Not in new chord`.
+- **Loose notes.** Chord-track notes outside any marked chord stay Tab-only and carry the marker "Not shared with other editors".
+- **Cube MIDI.** Cube's MIDI export mode "A. Block Chords" stays block chords for as-played chords, because that is the mode's stated purpose. The performance export (mode B) carries the written notes.
+- **Growing the progression** past Tablature's written arrangement permanently extends the arrangement's last segment.
+- **Meter and tempo.** Hosted, the shared meter and tempo always win. Tablature's time-signature and tempo controls are hidden, its own meter change is blocked, and a preset or drum-import "adopt" snaps back to the shared meter and tempo. A preset keeps its own non-empty bar lengths.
+- **Feel.** On the chord track, humanize (`#humanizeBtn`) and strum (`#beatStrumSelect`) are locked, with the title "Set in the pattern drawer." Swing for chords is set in the pattern drawer.
+- **Markers.** Plain-text markers above the chord track name what the tab cannot show. The list is `computeMarkers` in `scripts/tab.js`.
 
 ## Per-chord patterns
 
