@@ -786,6 +786,45 @@ try {
     await p.close();
   }
 
+  // clicking a note in the score selects its beat, and Play and Space start there
+  {
+    const {p,tf,go}=await fresh();
+    await go('tab');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    // a notehead or tab number drawn over a later beat's hit area, in page coordinates
+    const glyph=await tf().evaluate(()=>{
+      const hits=[...document.querySelectorAll('#mainScoreSvg rect[data-score-m]')].map(r=>({r:r.getBoundingClientRect(),m:+r.dataset.scoreM,b:+r.dataset.scoreB}));
+      for (const g of document.querySelectorAll('#mainScoreSvg ellipse, #mainScoreSvg text.tab-num')) {
+        const box=g.getBoundingClientRect(), x=box.x+box.width/2, y=box.y+box.height/2;
+        const h=hits.find(h=>(h.m>0||h.b>0) && x>=h.r.left && x<=h.r.right && y>=h.r.top && y<=h.r.bottom);
+        if (h) return {x,y,m:h.m,b:h.b,tag:g.tagName};
+      }
+    });
+    assert.ok(glyph,'the score draws a note past the first beat');
+    const off=await p.evaluate(()=>{const r=[...document.querySelectorAll('iframe')].find(f=>f.src.includes('tab.html')).getBoundingClientRect();return {x:r.x,y:r.y}});
+    await p.mouse.click(off.x+glyph.x,off.y+glyph.y);
+    await p.waitForTimeout(300);
+    assert.deepEqual(await tf().evaluate(()=>{const s=window.__HARMONIA_TAB__.state.selected;return [s.mIdx,s.bIdx]}),[glyph.m,glyph.b],'clicking a '+glyph.tag+' selects its beat');
+    const want=await tf().evaluate(()=>MasterTransport.selectedBeatStartTick());
+    assert.ok(want>0,'the selected beat starts after the top of the song');
+    const startTick=()=>tf().evaluate(()=>MasterTransport.transportStartTick);
+    const stop=async()=>{if(await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.playing())) await tab.locator('#playBtn').click(); await p.waitForTimeout(200)};
+    await p.keyboard.press('Space'); await p.waitForTimeout(400);
+    assert.equal(await startTick(),want,'Space starts at the selected beat');
+    await stop();
+    await tab.locator('#playBtn').click(); await p.waitForTimeout(400);
+    assert.equal(await startTick(),want,'Play starts at the selected beat');
+    await stop();
+    await tab.locator('#playBtn').click(); await p.waitForTimeout(400);
+    assert.equal(await startTick(),want,'after Stop, Play starts at the same beat again');
+    await stop();
+    await tab.locator('#rewindBtn').click();
+    await tab.locator('#playBtn').click(); await p.waitForTimeout(400);
+    assert.equal(await startTick(),0,'after |<, Play starts at the top');
+    await stop();
+    await p.close();
+  }
+
   // swing offsets are marked
   {
     const {p,tf,go}=await fresh();

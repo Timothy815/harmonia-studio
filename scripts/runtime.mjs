@@ -180,6 +180,12 @@ export function runtime(app) {
     if (html.split("'TablatureStudioDB'").length!==3) throw Error('Expected two IndexedDB names');
     html=html.replaceAll("'TablatureStudioDB'","'harmonia.tab.db'");
     for(const anchor of ['    ensureContext() {','  function startPlayback(fromStart = false) {']) guard(anchor);
+    // The score's noteheads and numbers sit over each beat's hit area; clicks pass through them to the beat.
+    replace('      .beat-hit { cursor: pointer; fill: transparent; }',
+      '      #mainScoreSvg * { pointer-events: none; }\n      #mainScoreSvg [data-score-m] { pointer-events: all; }\n      .beat-hit { cursor: pointer; fill: transparent; }');
+    // Play starts at the selected beat, as Space does; |< moves the selection back to the top.
+    replace("    document.getElementById('playBtn').addEventListener('click', () => startPlayback(true));",
+      "    document.getElementById('playBtn').addEventListener('click', () => startPlayback(false));");
     // The linked chord track sounds the shared pattern rows (scripts/tab.js chordPart), not its tab beats.
     // initRun builds its timeline here first; the MIDI export resolves its events below.
     replace('      const events = (perf.noteEvents || []).map((ev, idx) => {','      const events = hostNoteEvents(perf.noteEvents || []).map((ev, idx) => {');
