@@ -372,11 +372,26 @@
   const hostCids=Harmonia.chordIds.track();
   const editor = {
     id:'fifths', version:'5.1.3',
-    // The piece's meter from the pattern drawer. Chord lengths stay in bars, so they need no conversion.
-    setMeter(meter) {
+    // The piece's meter from the pattern drawer. Chord lengths stay in bars, so a new meter needs no conversion;
+    // lengths in the same meter come from the drawer's Bars chips and set those chords as the Composer's chips do.
+    setMeter(meter,lengths) {
       const ts=state.timeSignature||{};
-      if (ts.numerator===meter[0] && ts.denominator===meter[1]) return;
-      state.timeSignature={numerator:meter[0],denominator:meter[1]};
+      if (ts.numerator!==meter[0] || ts.denominator!==meter[1]) {
+        state.timeSignature={numerator:meter[0],denominator:meter[1]};
+      } else {
+        if (!lengths?.length) return;
+        const ids=hostChordIds(), byId=new Map(lengths.map(l=>[l.id,l.beats])), perBar=meter[0]*4/meter[1];
+        pushUndoSnapshot();
+        for (const {slot} of hostPlacements()) {
+          const b=byId.get(ids.get(slot));
+          if (!b) continue;
+          slot.bars=b/perBar;
+          slot.durationTicksOverride=null;
+          slot.sourceDurationTicks=null;
+          const preset=getAllRhythms().find(r=>r.id===slot.rhythmPresetId) || RHYTHM_PRESETS[0];
+          slot.rhythm=expandRhythmSteps(preset.steps,slot.bars,slot.subdiv);
+        }
+      }
       renderAll();
     },
     title:()=>state.projectTitle, playing:()=>state.playMode!=='stopped',
