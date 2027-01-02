@@ -558,7 +558,9 @@
       const native=deepClone(serializeProjectState());
       delete native.savedAt;
       native.exchangeMeta.extensions={...native.exchangeMeta.extensions,harmonia:{hostShared:hostProgression?deepClone(hostProgression):null}};
-      return {v:1,native,cids:hostCids.save(),handEdits:deepClone(handEdits),keptTech:deepClone(keptTech)};
+      // owned: whether its own tracks hold anything, so an untouched Tablature never starts the shared song.
+      const owned=ownedEvents(state.timeSig||'4/4').length>0;
+      return {v:1,native,cids:hostCids.save(),handEdits:deepClone(handEdits),keptTech:deepClone(keptTech),owned};
     },
     // The shared progression with the chord part's notes linked to their chords, as Cube Dance exports it.
     // Tablature's own tracks never enter it. A hand-edited chord goes as played, with its edited notes.

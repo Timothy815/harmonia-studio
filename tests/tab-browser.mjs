@@ -790,6 +790,18 @@ try {
   };
   const trackIds=tf=>tf().evaluate(()=>window.__HARMONIA_TAB__.state.tracks.map(x=>x.id));
 
+  // an untouched Tablature with no head leaves none, so the next editor keeps its own starter
+  {
+    const {p,fr,go}=await fresh();
+    await fr().locator('#btnClearSec').click();
+    await p.waitForTimeout(500);
+    await go('tab');
+    await go('tonnetz');
+    assert.equal(await p.evaluate(()=>Harmonia.sync.head()),null,'Tablature published nothing');
+    const chords=await fr().locator('body').evaluate(()=>window.TonnetzFileExchange.buildMusicStudioExchange().chords.length);
+    assert.ok(chords>0,'Tonnetz keeps its starting progression');
+    await p.close();
+  };
   // a lead written before any chord survives a reload, and a saved file brings it back
   {
     const {p,fr,tf,go}=await fresh();

@@ -352,6 +352,13 @@ test('an owned editor with no head publishes an empty progression once, its snap
   assert.equal(sync.head().natives.tab.revision,1);
 });
 
+test('an owned editor with no head and no tracks of its own publishes nothing',async()=>{
+  const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor({...mse(),chords:[],noteEvents:[]});
+  const call=async op=>op==='snapshot' ? {owned:false} : tab.call(op);
+  assert.deepEqual(await sync.leave('tab',call),{published:false,revision:0});
+  assert.equal(sync.head(),null,'the next editor keeps its own starting progression');
+});
+
 test('a file with no snapshot for an owned editor leaves it blank before the progression',async()=>{
   const sync=Harmonia.harmonySync.create({storage:store(),owned:['tab']}), tab=editor(mse([60]));
   await sync.adopt(mse([62]),'tab',tab.call);

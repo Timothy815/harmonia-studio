@@ -332,7 +332,7 @@ test('the project file carries Tablature\'s native snapshot once it has been ope
   await click('saveHarmony');
   const snapshot=JSON.parse(saved).head.natives.tab?.snapshot;
   assert.equal(snapshot?.v,1,'a versioned Tablature snapshot');
-  assert.deepEqual(Object.keys(snapshot).sort(),['cids','handEdits','keptTech','native','v']);
+  assert.deepEqual(Object.keys(snapshot).sort(),['cids','handEdits','keptTech','native','owned','v']);
   assert.equal(snapshot.native.tracks.filter(t=>t.id==='harmonia-chords').length,1,'with its one chord track');
   assert.deepEqual(errors,[]);
 }));

@@ -66,7 +66,8 @@
         return {published:false,revision:current.revision};
       }
       // With no head yet, its tracks still need one: it publishes an empty progression, its snapshot current.
-      if(current ? current.digest===value || current.loaded?.[app]===value : empty && !owned.includes(app)) {
+      // A snapshot that says it owns nothing (owned:false) has no tracks to keep.
+      if(current ? current.digest===value || current.loaded?.[app]===value : empty && (!owned.includes(app) || snapshot?.owned===false)) {
         if(current) { current.natives[app]={revision:current.revision,snapshot}; save(); seenBy[app]=current.revision; }
         return {published:false,revision:current?.revision||0};
       }
