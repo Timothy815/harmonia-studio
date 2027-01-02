@@ -92,6 +92,7 @@
     if (!track) return;
     const now=sigs(track), beats=trackBeats(track);
     let changed=false;
+    const reshaped=[];
     for (const c of sharedChords()) {
       const k=keyOf(c);
       const was=drawnSig[k];
@@ -113,11 +114,43 @@
       // A new edit replaces what the chord was sent back with.
       delete keptTech[k];
       delete pendingPattern[c.id];
-      if (!rows.length || same) delete handEdits[k];
+      const shape=!rows.length || same ? false : reshape(c,rows,track);
+      if (shape) reshaped.push(c);
+      if (!rows.length || same || shape) delete handEdits[k];
       else handEdits[k]={rows,techniques:[...new Set(rows.map(r=>r.tech).filter(Boolean))]};
     }
     drawnSig=now;
     if (changed) chordPart=partRows();
+    // A new shape is drawn again, its notes now the chord's rather than loose.
+    if (reshaped.length) drawPart(readLoose().filter(r=>!reshaped.some(c=>r.startTick>=c.startTick && r.startTick<c.startTick+c.durationTicks)));
+  }
+  // An edit that keeps the chord's notes, one fret on each string, is a new shape for the chord: the chord
+  // takes it as its fingering, so every editor shows and plays it. Kept only when the chord's own part then
+  // plays exactly what was written; new notes, a technique, or a tuning off standard stay a hand edit.
+  function reshape(c,rows,track) {
+    if (track.type==='bass' || rows.some(r=>r.tech || r.ghost)) return false;
+    if ([...getTrackTuning(track).midi].reverse().join()!=='40,45,50,55,59,64') return false;
+    const byString=new Map();
+    for (const r of rows) byString.set(r.string,new Set([...(byString.get(r.string)||[]),r.fret]));
+    if ([...byString.values()].some(f=>f.size>1)) return false;
+    const capo=Number(state.capo||0), midis=[...new Set(rows.map(r=>r.midi))].sort((a,b)=>a-b);
+    if (midis.length!==byString.size) return false;
+    const frets=[6,5,4,3,2,1].map(n=>byString.has(n) ? [...byString.get(n)][0]+capo : null);
+    const pcs=list=>[...new Set(list.map(m=>((m%12)+12)%12))].sort((a,b)=>a-b).join();
+    if (pcs(midis)!==pcs(sounding(c))) return false;
+    const rec=ChordRecognitionEngine.recognize(midis), was=deepClone(c);
+    Object.assign(c,{symbol:rec.symbol,rootPitchClass:rec.rootPitchClass,bassPitchClass:rec.bassPitchClass,quality:rec.quality,
+      pitchClasses:rec.pitchClasses,resolvedMidiNotes:midis,inversion:rec.inversion,voicingMode:'exact_midi',
+      extensions:{...c.extensions,harmonia:{...c.extensions?.harmonia,
+        fingered:Harmonia.fingering.record({midis,frets,key:Harmonia.fingering.chordKey(rec.pitchClasses,midis[0])})}}});
+    delete c.extensions.harmonia.shape;
+    // A strum spreads the chord's notes a few ticks apart, so each note need only land near where it was written.
+    const order=list=>[...list].sort((a,b)=>a.midi-b.midi || a.startTick-b.startTick), own=order(partRows(c).filter(r=>r.cid===c.id));
+    if (own.length===rows.length && order(rows).every((r,i)=>r.midi===own[i].midi && Math.abs(r.startTick-own[i].startTick)<240
+      && Math.abs(r.startTick+r.durationTicks-own[i].startTick-own[i].durationTicks)<240)) return true;
+    for (const key of Object.keys(c)) delete c[key];
+    Object.assign(c,was);
+    return false;
   }
   // Moves a hand edit's notes to a new chord: each takes the new chord's tone at its old tone's index, in the
   // nearest octave. A note in no old tone, or past the new chord's tones, keeps its pitch and is marked.
@@ -136,8 +169,8 @@
     });
   }
   // Each chord's shape on the chord track, frets low E to high E above the capo. A fingered chord keeps
-  // its record's frets, moved under the capo; one the capo passes, or an unfingered one, takes the
-  // lowest playable shape of its sounding notes. The record and the sound are never changed here.
+  // its record's frets, moved under the capo, and an unfingered one its shape hint; one the capo passes, or
+  // one with neither, takes the lowest playable shape of its sounding notes. The record and the sound are never changed here.
   function shapes(track) {
     const capo=track.type==='bass'?0:Number(state.capo||0);
     const low=[...getTrackTuning(track).midi].reverse(), lifted=low.map(m=>m+capo);
@@ -150,6 +183,10 @@
         frets=rec.frets.map(f=>f===null||f===undefined?null:f-capo);
         if (frets.some(f=>f!==null && f<0)) { frets=null; hostFlags.push(i+1); }
       }
+      // An unfingered chord keeps the place on the neck its editor showed, while it plays the same notes.
+      const hint=!rec && standard ? Harmonia.fingering.shapeFor(chord,sounding(chord)) : null;
+      if (hint) frets=hint.map(f=>f===null?null:f-capo);
+      if (hint && frets.some(f=>f!==null && f<0)) frets=null;
       frets||=Harmonia.fingering.mapFrets(sounding(chord),{strings:lifted,maxFret:15});
       if (frets) out.set(chord.id,frets);
     });

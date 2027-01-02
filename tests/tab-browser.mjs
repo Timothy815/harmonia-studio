@@ -95,6 +95,57 @@ try {
   },i);
   const MARK='Capo above this shape; fingering changed to keep the sound';
 
+  // A plain CAGED shape arrives as the fretboard shows it, not re-fingered from its notes
+  await toFifths();
+  const caged=await cof(()=>{
+    const slot=CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements[1].slot;
+    const k=['C','A','G','E','D'].find(k=>{
+      const f=computeCagedFrets(slot.rootPc,slot.quality,k);
+      return JSON.stringify(f)!==JSON.stringify(Harmonia.fingering.mapFrets(fretsToMidis(f)));
+    });
+    Object.assign(slot,{cagedShape:k,customVoicing:false,frets:computeCagedFrets(slot.rootPc,slot.quality,k)});
+    slot.midis=fretsToMidis(slot.frets);
+    syncSlotAfterPitchEdit(slot,{voicingMode:'caged'});
+    renderAll();
+    return {k,frets:[...slot.frets],midis:[...slot.midis].sort((a,b)=>a-b)};
+  });
+  assert.ok(caged.k,'a CAGED shape that differs from the lowest shape');
+  await to('tab');
+  const cagedTab=await tabChord(1);
+  assert.deepEqual(cagedTab.frets,caged.frets,'chord 2 shows the '+caged.k+' shape');
+  assert.deepEqual(cagedTab.midis,caged.midis,'and sounds its notes');
+  // The same shape with its two bass strings cut keeps the upper strings where they were
+  await toFifths();
+  const trimmed=[null,null,...caged.frets.slice(2)];
+  await finger(1,trimmed);
+  await to('tab');
+  assert.deepEqual((await tabChord(1)).frets,trimmed,'the trimmed shape arrives as cut');
+  // A note added on the chord track that keeps the chord's notes reshapes it in Circle of Fifths too:
+  // a C on the A string makes the augmented chord fatter
+  const edited=await tabFrame().evaluate(()=>{
+    const t=window.__HARMONIA_TAB__, id=t.editor.chords()[1].id;
+    for (const [mi,m] of t.chordTrack().measures.entries()) for (const [bi,b] of m.beats.entries())
+      if (b.notes.some(n=>n && n.chordId===id)) return {mi,bi,s:4,fret:3};
+  });
+  await tabFrame().locator(`.tab-cell[data-m="${edited.mi}"][data-b="${edited.bi}"][data-s="${edited.s}"]`).click();
+  await page.keyboard.press(String(edited.fret));
+  await page.waitForTimeout(500);
+  const reshaped=[...trimmed];
+  reshaped[5-edited.s]=edited.fret;
+  assert.deepEqual((await tabChord(1)).frets,reshaped,'the chord track shows the edit');
+  assert.deepEqual(Object.keys(await tabFrame().evaluate(()=>window.__HARMONIA_TAB__.handEdits)),[],'the edit reshaped the chord, not a hand edit');
+  await toFifths();
+  const slot1=await cof(()=>{
+    const s=CanonicalTimelineResolver.resolveProjectTimeline(state,'all').chordPlacements[1].slot;
+    return {frets:[...s.frets],midis:[...s.midis].sort((a,b)=>a-b),custom:s.customVoicing,locked:Boolean(s.literalPitchLocked)};
+  });
+  const strings6=[40,45,50,55,59,64];
+  assert.deepEqual(slot1.frets,reshaped,'Circle of Fifths shows the shape written in Tablature');
+  assert.deepEqual(slot1.midis,reshaped.flatMap((f,s)=>f===null?[]:[strings6[s]+f]).sort((a,b)=>a-b),'and plays its notes');
+  assert.deepEqual([slot1.custom,slot1.locked],[true,false],'as an editable custom voicing, not locked as played');
+  await to('tab');
+  assert.deepEqual((await tabChord(1)).frets,reshaped,'and Tablature keeps it');
+
   // CoF fingering arrives fret-for-fret under capo 2
   await toFifths();
   await frame().locator('#capoSelect').selectOption('2');
@@ -783,6 +834,45 @@ try {
     assert.ok(res.n>0,'the chord track sounds');
     assert.equal(res.misplaced,0,'every chord-track note lights the beat it sounds in');
     assert.ok(res.firstBar>1,'an arpeggio lights more than one beat in a bar: '+res.firstBar);
+    await p.close();
+  }
+
+  // clicking a note in the score selects its beat, and Play and Space start there
+  {
+    const {p,tf,go}=await fresh();
+    await go('tab');
+    const tab=p.frameLocator('#editors iframe:not([hidden])');
+    // a notehead or tab number drawn over a later beat's hit area, in page coordinates
+    const glyph=await tf().evaluate(()=>{
+      const hits=[...document.querySelectorAll('#mainScoreSvg rect[data-score-m]')].map(r=>({r:r.getBoundingClientRect(),m:+r.dataset.scoreM,b:+r.dataset.scoreB}));
+      for (const g of document.querySelectorAll('#mainScoreSvg ellipse, #mainScoreSvg text.tab-num')) {
+        const box=g.getBoundingClientRect(), x=box.x+box.width/2, y=box.y+box.height/2;
+        const h=hits.find(h=>(h.m>0||h.b>0) && x>=h.r.left && x<=h.r.right && y>=h.r.top && y<=h.r.bottom);
+        if (h) return {x,y,m:h.m,b:h.b,tag:g.tagName};
+      }
+    });
+    assert.ok(glyph,'the score draws a note past the first beat');
+    const off=await p.evaluate(()=>{const r=[...document.querySelectorAll('iframe')].find(f=>f.src.includes('tab.html')).getBoundingClientRect();return {x:r.x,y:r.y}});
+    await p.mouse.click(off.x+glyph.x,off.y+glyph.y);
+    await p.waitForTimeout(300);
+    assert.deepEqual(await tf().evaluate(()=>{const s=window.__HARMONIA_TAB__.state.selected;return [s.mIdx,s.bIdx]}),[glyph.m,glyph.b],'clicking a '+glyph.tag+' selects its beat');
+    const want=await tf().evaluate(()=>MasterTransport.selectedBeatStartTick());
+    assert.ok(want>0,'the selected beat starts after the top of the song');
+    const startTick=()=>tf().evaluate(()=>MasterTransport.transportStartTick);
+    const stop=async()=>{if(await tf().evaluate(()=>window.__HARMONIA_TAB__.editor.playing())) await tab.locator('#playBtn').click(); await p.waitForTimeout(200)};
+    await p.keyboard.press('Space'); await p.waitForTimeout(400);
+    assert.equal(await startTick(),want,'Space starts at the selected beat');
+    await stop();
+    await tab.locator('#playBtn').click(); await p.waitForTimeout(400);
+    assert.equal(await startTick(),want,'Play starts at the selected beat');
+    await stop();
+    await tab.locator('#playBtn').click(); await p.waitForTimeout(400);
+    assert.equal(await startTick(),want,'after Stop, Play starts at the same beat again');
+    await stop();
+    await tab.locator('#rewindBtn').click();
+    await tab.locator('#playBtn').click(); await p.waitForTimeout(400);
+    assert.equal(await startTick(),0,'after |<, Play starts at the top');
+    await stop();
     await p.close();
   }
 

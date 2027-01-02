@@ -569,6 +569,19 @@ async function fifthsXml(h) {
   assert.ok(blob,'MusicXML exported');
   return blob.text();
 }
+test('fifths patterned MusicXML keeps the fretboard strings and frets',async()=>{
+  const h=await open('fifths');
+  h.call('activate');
+  const P=h.w.Harmonia.patterns, [c1]=h.call('chords');
+  // A C voiced high on the neck: fret 5 on the D, G and B strings, low strings muted.
+  Object.assign(h.w.eval('getProg')()[0],{rootPc:0,quality:'maj',frets:[null,null,5,5,5,null],midis:[55,60,64],customVoicing:true,cagedShape:null});
+  h.call('setPatterns',{byChord:{[c1.id]:P.preset('arp-up')},swing:0});
+  const m=h.w.eval('generateMusicXml')('all','sustain','standard_tab').match(/<measure number="1"[\s\S]*?<\/measure>/)[0];
+  const tech=[...m.matchAll(/<string>(\d+)<\/string><fret>(\d+)<\/fret>/g)].map(x=>x[1]+'/'+x[2]);
+  assert.ok(tech.length,'tab notes written');
+  assert.deepEqual([...new Set(tech)].sort(),['2/5','3/5','4/5']);
+  assert.deepEqual(h.errors,[]);
+});
 // The patterned chord's notes; native chords keep native CoF notation.
 const within=(c,xml)=>{const range=[c.startTick,c.startTick+c.durationTicks];
   return xmlNotes(xml,range).filter(n=>n.start>=range[0] && n.start<range[1]);};

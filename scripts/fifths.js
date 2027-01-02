@@ -181,9 +181,11 @@
     onsets.forEach((midis,tick)=>events.push({kind:'visual',tick,...at,stepIdx:0,action:midis.length?'D':null,explicitMidis:midis.length?midis:null}));
     return events;
   }
-  // A sounding MusicXML note with the native best-effort string and fret.
-  function hostNoteRec(soundingMidi) {
-    const written=soundingMidi-(state.capo||0);
+  // A sounding MusicXML note on the string the chord's fretboard shape plays it, else the native best-effort string.
+  function hostNoteRec(soundingMidi,slot) {
+    const written=soundingMidi-(state.capo||0), shape=slot && !hostKeyboardOnly(slot) && Array.isArray(slot.frets) ? slot.frets : [];
+    const own=shape.findIndex((f,s)=>f!==null && f!==undefined && GUITAR_STRINGS[s]+f+soundingShift(slot)===soundingMidi);
+    if (own>=0) return {soundingMidi,fret:written-GUITAR_STRINGS[own],tabStr:6-own};
     for (let s=0; s<6; s++) {
       const fret=written-GUITAR_STRINGS[s];
       if (fret>=0 && fret<=MAX_FRET) return {soundingMidi,fret,tabStr:6-s};
@@ -210,7 +212,7 @@
     let cursor=from, harmony=Boolean(seg.isChordStart);
     const push=(start,len,g,tieStop,tieStart)=>splitTicksToStandard(len).forEach((p,i,parts)=>{
       events.push({startTick:seg.startTick16+start-from,ticks:p.ticks,mdDur:p.md,xmlType:p.xmlType,dotted:p.dotted,
-        action:g?'D':'-',kind:g?'note':'rest',notes:g?[...g.midis].sort((x,y)=>x-y).map(hostNoteRec):[],
+        action:g?'D':'-',kind:g?'note':'rest',notes:g?[...g.midis].sort((x,y)=>x-y).map(m=>hostNoteRec(m,seg.slot)):[],
         tieStart:Boolean(g)&&(i<parts.length-1||tieStart),tieStop:Boolean(g)&&(i>0||tieStop),
         segSlot:harmony?seg.slot:null,tonicPc,modeKey,hostSeg:seg});
       harmony=false; start+=p.ticks;
@@ -252,7 +254,7 @@
     return notes.filter(e=>e.startTick<to && e.startTick+e.durationTicks>from).map(e=>{
       const s=Math.max(from,e.startTick), end=Math.min(to,e.startTick+e.durationTicks);
       return {start:seg.startTick16*240+s-from,dur:end-s,midi:e.midi,tieStop:e.startTick<from,tieStart:e.startTick+e.durationTicks>to,
-        mute:false,rec:hostNoteRec(e.midi),tonicPc,modeKey};
+        mute:false,rec:hostNoteRec(e.midi,seg.slot),tonicPc,modeKey};
     });
   }
   // The sheet and tab previews' events for measure m, at PPQ 960 from the barline and inside the meter.
@@ -452,6 +454,9 @@
       const frets=!hostKeyboardOnly(slot) && Array.isArray(slot.frets) && slot.frets.some(f=>f!==null) ? slot.frets.map(f=>f===null || f===undefined ? null : f+shift) : null;
       return {startTick,fingered:{v:1,midis,frets,key:Harmonia.fingering.chordKey(pcs,midis[0])}};
     }),
+    // The rest keep their place on the neck as a hint, capo-free like a record's frets.
+    shapes:()=>hostPlacements().filter(({slot})=>!hostKeyboardOnly(slot) && Array.isArray(slot.frets) && slot.frets.some(f=>f!==null))
+      .map(({slot,startTick})=>({startTick,frets:slot.frets.map(f=>f===null || f===undefined ? null : f+soundingShift(slot))})),
     // Every path (fretboard, tab, MIDI, playback and chords) must sound the record's midis exactly.
     // Under the current capo the absolute frets become written frets, as a player would finger them.
     // A string fretted below the capo cannot be written that way, so the chord keeps its absolute frets
